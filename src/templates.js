@@ -242,6 +242,81 @@ const TEMPLATES = {
       thanks('Order confirmed', 'Thanks for your order!', 'Your receipt and access are on their way to your inbox.', [['Check your inbox', 'Your receipt and access link are there now.'], ['Start with lesson one', 'It takes about ten minutes.'], ['Questions?', 'Just reply to your receipt.']], { ...MODERN, width: 960 }, { name: 'Order confirmation', slug: 'confirmed', bg: '#1e1b4b' }),
     ],
   },
+  vsl: {
+    label: 'Video sales letter',
+    description: 'One video does the selling. The button, what they get, proof and answers appear when the video reaches the moment you choose, then checkout.',
+    workflows: ['care'],
+    steps: () => [
+      {
+        name: 'Video sales letter', slug: 'watch', settings: { ...MODERN, width: 920 },
+        blocks: [
+          head('How to *[get the result]* without [the hard part]', { size: 'large' }),
+          { id: id(), type: 'text', text: 'Press play. It takes about [12] minutes, and everything you need to decide is in it.', align: 'center' },
+          { id: id(), type: 'video', url: '' },
+          { id: id(), type: 'button', label: 'Yes, I want [the offer]', sub: 'Instant access · 30-day money-back guarantee', big: true, url: '#next', align: 'center', showAt: '5:00' },
+          cards([['[What they get]', 'One line on why it matters.'], ['[What they get]', 'One line on why it matters.'], ['[What they get]', 'One line on why it matters.']], { band: 'soft', showAt: '5:00' }),
+          reviews(3, { showAt: '5:00' }),
+          guarantee({ showAt: '5:00' }),
+          faq([['How long do I get access?', 'For as long as it exists, including updates.'], ['What if it isn’t for me?', 'Email within 30 days for a full refund.']], { showAt: '5:00' }),
+          cta({ title: 'Ready to *start*?', text: 'Everything from the video, yours today.', button: 'Yes, I want it', url: '#next', showAt: '5:00' }),
+        ],
+      },
+      {
+        name: 'Checkout', slug: 'checkout', settings: { ...MODERN, width: 880 },
+        blocks: [
+          cover({ eyebrow: 'Checkout', text: 'You’re *one step* away', subtext: 'Secure payment. Your receipt and access arrive by email straight away.', mockup: 'none', background: '#1e1b4b' }),
+          { id: id(), type: 'pricing', productId: null, badge: '', compareText: '', billingText: '', note: '', featuresTitle: 'Included:', features: '[What they get]\nInstant access\n30-day money-back guarantee', buttonLabel: 'Complete my order', buttonSubtext: 'Secure checkout', buttonColor: '#4338ca' },
+          guarantee({ band: 'soft' }),
+        ],
+      },
+      thanks('Order confirmed', 'Thanks for your order!', 'Your receipt and access are on their way to your inbox.', [['Check your inbox', 'Your receipt and access link are there now.'], ['Start with step one', 'It takes about ten minutes.'], ['Questions?', 'Just reply to your receipt.']], { ...MODERN, width: 920 }, { name: 'Order confirmation', slug: 'confirmed', bg: '#1e1b4b' }),
+    ],
+  },
+  webinar: {
+    label: 'Webinar',
+    description: 'A free class at a set time: sign-up page, a confirmation with a countdown and add-to-calendar, reminder emails, a watch room with the replay, and your offer appearing at the moment you choose.',
+    workflows: [],
+    steps: () => [
+      {
+        name: 'Sign-up', slug: 'class', settings: { ...MODERN },
+        blocks: [
+          cover({ eyebrow: 'Free online class', text: 'How to *[get the result]* in [time], even if [their worry]', subtext: 'Save your seat and the link comes straight to your inbox, with a reminder before we start.', formHere: true, mockup: 'video', mockupLabel: 'Free class', background: '#1e1b4b' }),
+          form({ buttonLabel: 'Save my free seat', tag: 'webinar' }),
+          { id: id(), type: 'webinar', title: 'Free class', when: '', tz: '', minutes: 60, video: '', live: false, replayHours: 48 },
+          head('In this class you’ll learn'),
+          cards([['[Lesson one]', 'What they’ll be able to do afterwards.'], ['[Lesson two]', 'What they’ll be able to do afterwards.'], ['[Lesson three]', 'What they’ll be able to do afterwards.']], { numbered: true }),
+          bio({ band: 'soft', eyebrow: 'Your teacher' }),
+          faq([['What does it cost?', 'Nothing. The class is free.'], ['What if I can’t make it?', 'Sign up anyway: you’ll get the replay by email.'], ['What do I need?', 'Just a phone or computer.']]),
+          cta({ title: 'Save your *free seat*', text: 'It takes ten seconds.', button: 'Save my seat', buttonSub: 'Free · Watch from anywhere', url: '#form' }),
+        ],
+      },
+      {
+        name: 'You’re registered', slug: 'registered', settings: { ...MODERN },
+        blocks: [
+          cover({ eyebrow: 'You’re registered', text: 'Your seat is *saved*', subtext: 'Your private link is on its way to your inbox.', mockup: 'none', background: '#1e1b4b' }),
+          { id: id(), type: 'classtime' },
+          head('Before we start'),
+          cards([['Check your inbox', 'Your link is there. Not there? Look in Promotions or Spam.'], ['Put it in your calendar', 'So you don’t miss it.'], ['Bring a question', 'Reply to the email with it and it may get answered in the class.']], { numbered: true }),
+        ],
+      },
+      {
+        name: 'Watch room', slug: 'watch', settings: { ...MODERN, background: '#0f1222', textColor: '#f5f5f7', width: 1000 },
+        blocks: [
+          head('Free class: *[the title]*', { size: 'medium' }),
+          { id: id(), type: 'room' },
+          cta({ title: 'Get *[the offer]*', text: 'What we talked about in the class, done with you.', button: 'Yes, I want it', url: '#next', showAt: '45:00' }),
+        ],
+      },
+      {
+        name: 'Checkout', slug: 'checkout', settings: { ...MODERN, width: 880 },
+        blocks: [
+          cover({ eyebrow: 'Checkout', text: 'You’re *one step* away', subtext: 'Secure payment. Your receipt and access arrive by email straight away.', mockup: 'none', background: '#1e1b4b' }),
+          { id: id(), type: 'pricing', productId: null, badge: '', compareText: '', billingText: '', note: '', featuresTitle: 'Included:', features: '[What they get]\nInstant access\n30-day money-back guarantee', buttonLabel: 'Complete my order', buttonSubtext: 'Secure checkout', buttonColor: '#4338ca' },
+        ],
+      },
+      thanks('Order confirmed', 'Thanks for your order!', 'Your receipt and access are on their way to your inbox.', [['Check your inbox', 'Your receipt and access link are there now.'], ['Get started', 'Follow the first step in the email.'], ['Questions?', 'Just reply to your receipt.']], { ...MODERN }, { name: 'Order confirmation', slug: 'confirmed', bg: '#1e1b4b' }),
+    ],
+  },
   pricing: {
     label: 'Pricing page + checkout',
     description: 'One clear offer card with Stripe checkout, reasons to trust you, a guarantee and answers. Then a thank-you page and care tips after they buy.',

@@ -56,6 +56,14 @@ const BLOCKS = {
     fields: [['url', 'photo', 'Photo'], ['alt', 'text', 'Description (for accessibility)'], ALIGN] },
   video: { label: 'Video', icon: icon('video'), defaults: { url: '' },
     fields: [['url', 'text', 'YouTube or Vimeo link', null, 'e.g. https://youtu.be/… or https://vimeo.com/…'], ['controls', 'check', 'Show YouTube controls (seek bar, title, logo, more videos)']] },
+  webinar: { label: 'Webinar', icon: icon('calendar'), defaults: { title: 'Free class', when: '', tz: (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch { return ''; } })(), minutes: 60, video: '', live: false, replayHours: 48 },
+    fields: [['title', 'text', 'Name of the class'], ['when', 'datetime-local', 'Date and time'], ['tz', 'text', 'Time zone', null, 'e.g. America/New_York. Visitors see it in their own time'],
+      ['minutes', 'number', 'How long (minutes)'], ['video', 'text', 'The class video: YouTube or Vimeo link', null, 'a recording plays for everyone at the set time; or a live stream link'],
+      ['live', 'check', 'It’s a live stream'], ['replayHours', 'number', 'Replay stays up for (hours, 0 for no replay)', null, 'people who signed up get the replay link by email']] },
+  room: { label: 'Watch room', icon: icon('video'), defaults: {},
+    fields: [], note: 'Shows the class from this flow’s Webinar block: a countdown, then the video, then the replay.' },
+  classtime: { label: 'Class time', icon: icon('calendar'), defaults: {},
+    fields: [], note: 'Shows the date and time from this flow’s Webinar block, in each visitor’s own time, with a countdown and add-to-calendar.' },
   button: { label: 'Button', icon: icon('button'), defaults: { label: 'Continue', url: '#next', align: 'center' },
     fields: [['label', 'text', 'Button text'], ['sub', 'text', 'Small line in the button (optional)', null, 'e.g. It’s free · Takes 30 seconds'], ['big', 'check', 'Big button with an arrow'], ['url', 'text', 'Link', null, 'page:contact = another page of this site · #next = this page’s ✓ Yes exit · #no = its ✕ No thanks exit · or a full https:// link'], ALIGN] },
   form: { label: 'Form', icon: icon('form'), defaults: { buttonLabel: 'Get instant access', collectName: true, collectPhone: false, purpose: 'Sign up', tag: 'lead' },
@@ -304,7 +312,7 @@ async function viewEditor(stepId) {
   const saved = $('[data-saved]');
   let saveTimer, previewTimer;
   const preview = async () => {
-    const { html } = await api('POST', '/api/preview', { blocks: ed.blocks, settings: ed.settings, name: ($('[data-name]')?.value ?? step.name) });
+    const { html } = await api('POST', '/api/preview', { blocks: ed.blocks, settings: ed.settings, step: stepId, name: ($('[data-name]')?.value ?? step.name) });
     $('iframe').srcdoc = html;
   };
   // Clicks: what visitors click on this page and how far they read, drawn on the preview.
@@ -526,7 +534,7 @@ async function viewEditor(stepId) {
           <button class="btn" data-down="${i}" ${i === ed.blocks.length - 1 ? 'disabled' : ''} title="Move down">↓</button>
           ${b.type === 'cols' ? '' : `<button class="btn" data-dup="${i}" title="Duplicate">${icon('copy')}</button>`}
           <button class="btn danger" data-rm="${i}" title="Delete">${icon('x')}</button></div>
-        ${open ? `<div class="bb">${b.savedId ? linkNote : ''}${def.fields.length ? def.fields.map((fd) => fieldHtml(b, i, fd)).join('') : '<p class="muted small">No settings for this block.</p>'}${b.type === 'cols' ? '' : motionHtml(b, i)}${b.savedId ? '' : linkNote}</div>` : ''}
+        ${open ? `<div class="bb">${b.savedId ? linkNote : ''}${def.fields.length ? def.fields.map((fd) => fieldHtml(b, i, fd)).join('') : `<p class="muted small">${def.note || 'No settings for this block.'}</p>`}${b.type === 'cols' ? '' : motionHtml(b, i)}${b.type !== 'cols' && ed.blocks.some((x) => ['video', 'room'].includes(x.type)) && !['video', 'room'].includes(b.type) ? `<label class="f">Show from <span class="hint">hold this back until the video${ed.blocks.some((x) => x.type === 'room') ? ' or class' : ''} reaches a time, e.g. 12:30 for your offer. Blank: always shown</span><input type="text" data-i="${i}" data-k="showAt" value="${esc(b.showAt || '')}" placeholder="e.g. 12:30" style="max-width:140px"></label>` : ''}${b.savedId ? '' : linkNote}</div>` : ''}
       </div>`;
     }).join('') : '<p class="muted small" data-empty>Your page is empty. Drag a block from above onto the page, or click one to add it.</p>';
   };

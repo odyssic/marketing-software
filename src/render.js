@@ -124,6 +124,15 @@ const vimeoOf = (url) => {
   const h = m[2] || (String(url).match(/[?&]h=([0-9a-f]{6,20})/i) || [])[1] || '';
   return `https://player.vimeo.com/video/${m[1]}?dnt=1&title=0&byline=0&portrait=0${h ? `&h=${h}` : ''}`;
 };
+// "Show from" times: 12:30, 1:05:00, or a plain number of minutes. 0 or blank: always shown.
+const atSeconds = (v) => {
+  const t = String(v ?? '').trim();
+  if (!t) return 0;
+  if (/^\d+(\.\d+)?$/.test(t)) return Math.round(Number(t) * 60);
+  const p = t.split(':').map(Number);
+  if (p.some((n) => !Number.isFinite(n) || n < 0) || p.length > 3) return 0;
+  return p.reduce((s, n) => s * 60 + n, 0);
+};
 const youtubeId = (url) => String(url || '').match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|embed\/|shorts\/|live\/))([\w-]{11})/)?.[1] || null;
 function youtubeEmbed(url) {
   const id = youtubeId(url);
@@ -255,6 +264,25 @@ function renderBlock(b, ctx, index) {
       // "More videos" and control bar stay hidden. Click to pause or resume, double-click for full screen.
       return `<div class="video clean" data-yt="${vid}"><img class="vposter" src="https://i.ytimg.com/vi/${vid}/hqdefault.jpg" alt="" loading="lazy" onerror="this.style.display='none'">
         <button type="button" class="vshield" aria-label="Play video"><span class="vplay"><svg viewBox="0 0 24 24" width="30" height="30" fill="currentColor"><path d="M8 5.5v13l11-6.5z"/></svg></span></button></div>`;
+    }
+    case 'classtime':
+    case 'webinar': {
+      // The class's date and time (shown in the visitor's own zone), a countdown and add-to-calendar.
+      const w = ctx.webinar;
+      if (!w || w.unset) return ctx.preview ? '<div class="ph">Webinar: set the date and time in the panel on the left</div>' : `<div class="wb-card"><p class="wb-t">${esc(b.title || 'Free class')}</p><p class="wb-when">Date to be announced</p></div>`;
+      const fmt = (t) => new Intl.DateTimeFormat('en-US', { timeZone: w.tz, weekday: 'long', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }).format(new Date(t));
+      return `<div class="wb-card" data-wb="${esc(JSON.stringify({ start: w.start, end: w.end, replayUntil: w.replayUntil, title: w.title, room: w.room }))}">
+        <p class="wb-t">${esc(w.title)}</p><p class="wb-when" data-wbwhen>${esc(fmt(w.start))}</p><p class="wb-len">${w.minutes} minutes · online${w.live ? ' · live' : ''}</p>
+        <p class="wb-count" data-wbcount aria-live="polite"></p><p class="wb-cal" data-wbcal></p></div>`;
+    }
+    case 'room': {
+      // The watch room: a countdown, then the class, then the replay until it closes.
+      const w = ctx.webinar;
+      if (!w || w.unset) return ctx.preview ? '<div class="ph">Watch room: add a Webinar block (with the date) to a page of this flow, usually the sign-up page</div>' : '<p style="text-align:center">This class hasn’t been scheduled yet.</p>';
+      const yt = youtubeId(w.video), vm = !yt && vimeoOf(w.video);
+      if (!yt && !vm && ctx.preview) return '<div class="ph">Watch room: add the YouTube or Vimeo link to the Webinar block</div>';
+      return `<div class="room" data-room="${esc(JSON.stringify({ start: w.start, end: w.end, replayUntil: w.replayUntil, live: w.live, yt, vm, title: w.title }))}">
+        <div class="room-screen"><div class="room-msg"></div></div><p class="room-note"></p></div>`;
     }
     case 'booking': {
       // Open times load from the server and show in the visitor's own time zone.
@@ -526,12 +554,12 @@ var target=document.getElementById('form');var show=function(){var r=a.getBoundi
 .sticky-cta.on{transform:none}.sticky-cta .btn{display:block;width:100%;text-align:center}@media(min-width:761px){.sticky-cta{display:none}}</style>`;
 const HTML_RESIZE = `<script>addEventListener('message',function(e){var d=e.data;if(!d||d.rillyHtml===undefined)return;var f=document.querySelector('iframe[data-html="'+d.rillyHtml+'"]');if(f&&e.source===f.contentWindow)f.style.height=Math.min(Math.max(20,d.h),20000)+'px'})</script>`;
 
-function renderPage({ title, blocks, settings = {}, nextUrl = '#', noUrl = '#', formAction = '#', buyAction = '#', trackAction = '', products = {}, preview = false, oneClick = null, site = null, pageHref = (slug) => `#${slug}`, testimonials = {}, business = '', code = {}, ownDomain = false, embed = false, url = '', logo = '', coupons = false, course = null }) {
+function renderPage({ title, blocks, settings = {}, nextUrl = '#', noUrl = '#', formAction = '#', buyAction = '#', trackAction = '', products = {}, preview = false, oneClick = null, site = null, pageHref = (slug) => `#${slug}`, testimonials = {}, business = '', code = {}, ownDomain = false, embed = false, url = '', logo = '', coupons = false, course = null, webinar = null }) {
   const bg = color(settings.background, '#ffffff');
   const fg = color(settings.textColor, '#1f2937');
   const accent = color(settings.accent, '#4f46e5');
   const width = Math.min(Math.max(Number(settings.width) || 720, 360), 1200);
-  const ctx = { nextUrl, noUrl, formAction, buyAction, products, preview, accent, background: bg, oneClick, pageHref, testimonials, business, coupons };
+  const ctx = { nextUrl, noUrl, formAction, buyAction, products, preview, accent, background: bg, oneClick, pageHref, testimonials, business, coupons, webinar };
   // Websites get a menu across the top and a footer.
   // A course shows its own menu (lessons and progress) instead of the site menu.
   const logoImg = logo && /^(https?:\/\/|\/u\/)/.test(logo) ? `<img class="site-logo" src="${esc(logo)}" alt="${esc(business || site?.name || '')}">` : '';
@@ -557,7 +585,8 @@ function renderPage({ title, blocks, settings = {}, nextUrl = '#', noUrl = '#', 
   };
   // Show on phones only or computers only (the editor shows it faded, labelled, at the other size).
   const onlyOn = (b) => (b?.device === 'phone' ? ' class="only-phone"' : b?.device === 'computer' ? ' class="only-desk"' : '');
-  const wrap = (i, html) => `<div data-bi="${i}"${onlyOn(list[i])}${motionAttrs(list[i])}>${html}</div>`;
+  const at = (b) => { const s = atSeconds(b?.showAt); return !s ? '' : preview ? ` data-atlabel="Shows at ${esc(String(b.showAt).trim())}"` : ` data-at="${s}"`; };
+  const wrap = (i, html) => `<div data-bi="${i}"${onlyOn(list[i])}${motionAttrs(list[i])}${at(list[i])}>${html}</div>`;
   const parts = [];
   for (let i = 0; i < list.length; i++) {
     const b = list[i];
@@ -714,7 +743,7 @@ ${preview ? `@media(min-width:761px){.only-phone{opacity:.38;outline:2px dashed 
 ${course ? `<style>:root{--crs-accent:${accent};--crs-bg:${bg};--crs-w:${width}px}${course.css}</style>` : ''}
 ${preview ? '' : trackingTags(code, ownDomain)}</head><body${course ? ' class="has-crs"' : ''}>${course ? course.nav : ''}${nav}${logoBar}<main>
 ${course ? course.top : ''}${body || '<p style="text-align:center;opacity:.5">This page is empty. Add blocks in the editor.</p>'}
-${course ? course.bottom : ''}</main>${foot}${(blocks || []).some((b) => b.type === 'booking') ? BOOKING_SCRIPT : ''}${(blocks || []).some((b) => b.type === 'video' && !b.controls && youtubeId(b.url)) ? VIDEO_SCRIPT : ''}${(blocks || []).some((b) => b.type === 'html') ? HTML_RESIZE : ''}${(blocks || []).some((b) => b.type === 'reviews' && b.style === 'slider') ? SLIDER_SCRIPT : ''}${(blocks || []).some((b) => b.type === 'reveal') ? REVEAL_SCRIPT : ''}${(blocks || []).some((b) => b.type === 'steps') ? STEPS_SCRIPT : ''}${settings.motion && !preview && !embed ? MOTION_SCRIPT : ''}${(blocks || []).some((x) => x.anim || x.animOut || x.animLoop) ? (preview ? PREVIEW_ANIM_SCRIPT : embed ? '' : ANIM_SCRIPT) : ''}${settings.stickyButton && !preview && !embed ? STICKY_SCRIPT : ''}${embed ? EMBED_SCRIPT : ''}${preview ? PREVIEW_EDIT_SCRIPT + PREVIEW_DROP_SCRIPT + PREVIEW_TOOLS_SCRIPT + PREVIEW_STATS_SCRIPT : trackAction ? trackScript(trackAction) : ''}</body></html>`;
+${course ? course.bottom : ''}</main>${foot}${(blocks || []).some((b) => b.type === 'booking') ? BOOKING_SCRIPT : ''}${webinar && !webinar.unset && (blocks || []).some((b) => ['webinar', 'room', 'classtime'].includes(b.type)) ? WEBINAR_SCRIPT : ''}${(blocks || []).some((b) => atSeconds(b.showAt)) ? (preview ? AT_PREVIEW : AT_SCRIPT) : ''}${(blocks || []).some((b) => b.type === 'video' && !b.controls && youtubeId(b.url)) ? VIDEO_SCRIPT : ''}${(blocks || []).some((b) => b.type === 'html') ? HTML_RESIZE : ''}${(blocks || []).some((b) => b.type === 'reviews' && b.style === 'slider') ? SLIDER_SCRIPT : ''}${(blocks || []).some((b) => b.type === 'reveal') ? REVEAL_SCRIPT : ''}${(blocks || []).some((b) => b.type === 'steps') ? STEPS_SCRIPT : ''}${settings.motion && !preview && !embed ? MOTION_SCRIPT : ''}${(blocks || []).some((x) => x.anim || x.animOut || x.animLoop) ? (preview ? PREVIEW_ANIM_SCRIPT : embed ? '' : ANIM_SCRIPT) : ''}${settings.stickyButton && !preview && !embed ? STICKY_SCRIPT : ''}${embed ? EMBED_SCRIPT : ''}${preview ? PREVIEW_EDIT_SCRIPT + PREVIEW_DROP_SCRIPT + PREVIEW_TOOLS_SCRIPT + PREVIEW_STATS_SCRIPT : trackAction ? trackScript(trackAction) : ''}</body></html>`;
 }
 
 // Click-to-edit in the editor preview: click any text to type over it; the
@@ -784,6 +813,75 @@ addEventListener('message',function(e){
   var s=d&&d.info&&d.info.playerState;if(s===undefined)return;
   players.forEach(function(p){if(p.f.contentWindow===e.source){p.set(s===1||s===3?'playing':s===2?'paused':s===0?'ended':null)}});
 });
+})();</script>`;
+
+// Held-back blocks appear once the video has played that long (YouTube with Rilly's player), the class
+// has reached that minute (watch room), or otherwise the visitor has been on the page that long.
+// Progress is remembered, so coming back doesn't mean waiting again.
+const AT_SCRIPT = `<style>[data-at]:not(.at-on){display:none}.band:not(:has(.band-in>:not([data-at]:not(.at-on)))){display:none}[data-at].at-on{animation:atin .6s ease both}@keyframes atin{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}</style><script>(function(){
+var els=[].slice.call(document.querySelectorAll('[data-at]'));if(!els.length)return;
+var key='rly-at:'+location.pathname,t=0;try{t=+localStorage.getItem(key)||0}catch(e){}
+var clean=document.querySelector('.video.clean');
+function show(){els.forEach(function(e){if(+e.dataset.at<=t)e.classList.add('at-on')})}
+setInterval(function(){
+  if(typeof window.rillyClock==='function'){t=Math.max(0,window.rillyClock())}
+  else if(clean){if(document.querySelector('.video.clean.playing'))t+=1;else return}
+  else if(!document.hidden)t+=1;
+  if(t<1e8)try{localStorage.setItem(key,String(t))}catch(e){}
+  show();
+},1000);show();
+})();</script>`;
+const AT_PREVIEW = `<style>[data-atlabel]{position:relative;outline:2px dashed color-mix(in srgb,currentColor 25%,transparent);outline-offset:-2px}[data-atlabel]::before{content:attr(data-atlabel);position:absolute;top:6px;right:6px;z-index:3;font:600 11px/1 system-ui;background:#111827;color:#fff;padding:5px 8px;border-radius:999px}</style>`;
+
+// Webinar: the date in the visitor's own time, a countdown, add to calendar; and the watch room.
+const WEBINAR_SCRIPT = `<style>
+.wb-card{max-width:520px;margin:0 auto;text-align:center;border:1px solid color-mix(in srgb,currentColor 14%,transparent);border-radius:16px;padding:22px 20px}
+.wb-t{font-weight:700;font-size:1.15rem;margin:0 0 6px}.wb-when{font-size:1.05rem;margin:0}.wb-len{opacity:.7;font-size:.9rem;margin:4px 0 0}
+.wb-count{font-weight:600;margin:12px 0 0}.wb-count:empty,.wb-cal:empty{display:none}.wb-cal{margin:10px 0 0;font-size:.9rem;display:flex;gap:14px;justify-content:center;flex-wrap:wrap}
+.room{max-width:960px;margin:0 auto}.room-screen{position:relative;aspect-ratio:16/9;background:#0b1416;border-radius:12px;overflow:hidden;color:#fff;display:grid;place-items:center}
+.room-screen iframe{position:absolute;inset:0;width:100%;height:100%;border:0}.room-msg{text-align:center;padding:24px}.room-msg b{display:block;font-size:1.3rem;margin-bottom:8px}
+.room-msg .big{font-size:2rem;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:.02em}.room-msg button{margin-top:16px;font:inherit;font-weight:700;padding:14px 26px;border-radius:999px;border:0;background:#fff;color:#0b1416;cursor:pointer}
+.room-note{text-align:center;opacity:.75;font-size:.9rem;margin:10px 0 0}
+</style><script>(function(){
+function left(ms){var s=Math.max(0,Math.floor(ms/1000)),d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60),x=s%60;return d>0?d+' day'+(d>1?'s':'')+' '+h+' hr':h>0?h+' hr '+m+' min':m+':'+(x<10?'0':'')+x}
+function e(s){return String(s).replace(/[&<>"]/g,function(c){return '&#'+c.charCodeAt(0)+';'})}
+function local(t){return new Date(t).toLocaleString([],{weekday:'long',month:'long',day:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'short'})}
+var seat=(location.search.match(/[?&]s=([\\w-]+)/)||[])[1]||'';
+document.querySelectorAll('[data-wb]').forEach(function(el){
+  var w=JSON.parse(el.dataset.wb),when=el.querySelector('[data-wbwhen]'),cnt=el.querySelector('[data-wbcount]'),cal=el.querySelector('[data-wbcal]');
+  when.textContent=local(w.start);
+  var g=function(t){return new Date(t).toISOString().replace(/[-:]/g,'').replace(/\\.\\d{3}/,'')};
+  var link=seat?location.origin+'/w/'+seat:(w.room?location.origin+w.room:location.href);
+  var gc='https://calendar.google.com/calendar/render?action=TEMPLATE&text='+encodeURIComponent(w.title)+'&dates='+g(w.start)+'/'+g(w.end)+'&details='+encodeURIComponent('Your link: '+link);
+  function tick(){var n=Date.now();
+    if(n<w.start){cnt.textContent='Starts in '+left(w.start-n);cal.innerHTML='<a href="'+gc+'" target="_blank" rel="noopener">Add to Google Calendar</a>'+(seat?'<a href="/w/'+seat+'/calendar">Apple or Outlook calendar</a>':'')}
+    else if(n<w.end){cnt.innerHTML=w.room?'On now. <a href="'+(seat?'/w/'+seat:w.room)+'">Join the class</a>':'On now';cal.textContent=''}
+    else if(n<w.replayUntil){cnt.innerHTML='The replay is up until '+local(w.replayUntil)+(w.room?'. <a href="'+(seat?'/w/'+seat:w.room)+'">Watch it</a>':'');cal.textContent=''}
+    else{cnt.textContent='This class has finished.';cal.textContent=''}}
+  tick();setInterval(tick,1000);
+});
+var r=document.querySelector('[data-room]');if(!r)return;
+var w=JSON.parse(r.dataset.room),scr=r.querySelector('.room-screen'),msg=r.querySelector('.room-msg'),note=r.querySelector('.room-note'),phase='',playing=false;
+window.rillyClock=function(){var n=Date.now();return n<w.start?0:n<w.end?(n-w.start)/1000:1e9};
+function src(from,replay){
+  if(w.yt)return 'https://www.youtube-nocookie.com/embed/'+w.yt+'?autoplay=1&rel=0&iv_load_policy=3&playsinline=1'+(replay?'':'&controls=0&disablekb=1')+(from>0?'&start='+from:'');
+  if(w.vm)return w.vm+'&autoplay=1'+(from>0?'#t='+from+'s':'');return '';
+}
+function play(replay){
+  var from=replay||w.live?0:Math.floor((Date.now()-w.start)/1000);var u=src(from,replay);if(!u){msg.innerHTML='<b>The video isn’t ready yet</b>';return}
+  var f=document.createElement('iframe');f.src=u;f.allow='autoplay; encrypted-media; fullscreen; picture-in-picture';f.allowFullscreen=true;f.title=w.title;
+  msg.style.display='none';scr.appendChild(f);playing=true;
+}
+function tick(){var n=Date.now(),p=n<w.start?'soon':n<w.end?'on':n<w.replayUntil?'replay':'closed';
+  if(p==='soon'){msg.innerHTML='<b>'+e(w.title)+'</b>Starts in<div class="big">'+left(w.start-n)+'</div>';note.textContent='Starts '+local(w.start)+'. Keep this page open: the class opens here.'}
+  if(p!==phase){if(playing&&p==='replay'){phase=p;return}
+    var f=scr.querySelector('iframe');if(f&&p!=='replay'){f.remove();playing=false;msg.style.display=''}
+    if(p==='on'){msg.innerHTML='<b>'+e(w.title)+'</b>'+(w.live?'We’re live.':'It’s started.')+'<br><button type="button">Join now</button>';msg.querySelector('button').onclick=function(){play(false)};note.textContent=w.live?'':'Everyone watches together, so it starts where the class is up to.'}
+    if(p==='replay'){msg.innerHTML='<b>'+e(w.title)+'</b>Watch the replay<br><button type="button">Play</button>';msg.querySelector('button').onclick=function(){play(true)};note.textContent='The replay is up until '+local(w.replayUntil)+'.'}
+    if(p==='closed'){msg.innerHTML='<b>The replay has closed</b>Thanks for your interest.';note.textContent=''}
+    phase=p}
+}
+tick();setInterval(tick,1000);
 })();</script>`;
 
 const BOOKING_SCRIPT = `<style>

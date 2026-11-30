@@ -68,6 +68,12 @@ function preflight({ funnel, steps, products, account, testimonials = {} }) {
         else if (!String(b.alt || '').trim()) add('warn', s, `An image on “${s.name}” has no description (needed for screen readers).`, edit(s));
       }
       if (b.type === 'video' && b.url && !YT.test(b.url) && !/vimeo\.com\/(?:video\/|channels\/[\w-]+\/|groups\/[\w-]+\/videos\/)?\d{5,12}/i.test(b.url)) add('block', s, `The video link on “${s.name}” isn’t a YouTube or Vimeo link.`, edit(s));
+      if (b.type === 'webinar') {
+        if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(String(b.when || ''))) add('block', s, `The webinar on “${s.name}” has no date and time yet.`, edit(s));
+        if (!b.video) add('warn', s, `The webinar on “${s.name}” has no video link yet, so the watch room will have nothing to play.`, edit(s));
+        else if (!YT.test(b.video) && !/vimeo\.com\/(?:video\/|channels\/[\w-]+\/|groups\/[\w-]+\/videos\/)?\d{5,12}/i.test(b.video)) add('block', s, `The webinar video link on “${s.name}” isn’t a YouTube or Vimeo link.`, edit(s));
+        if (!steps.some((x) => blocksOf(x).some((y) => y.type === 'room'))) add('warn', s, 'This webinar has no watch room page, so the links in its emails open the first page. Add a page with a Watch room block.', map);
+      }
       if (b.type === 'testimonial' && !testimonials[b.testimonialId]) add('block', s, `A testimonial on “${s.name}” isn’t linked to a real, approved testimonial.`, { label: 'Pick one', href: `#/editor/${s.id}` });
       if (b.type === 'reviews' && !Object.keys(testimonials).length) add('warn', s, `The reviews section on “${s.name}” stays hidden until you approve a real testimonial.`, { label: 'Testimonials', href: '#/people/testimonials' });
       // Template sample words in [brackets] that were never replaced.

@@ -165,9 +165,9 @@ test('describe-to-build: one sentence picks a template, writes the copy, and add
   assert.equal(first.blocks.find((b) => b.type === 'hero').subtext, 'A free 12-page guide for beginners.');
   assert.equal(first.blocks.find((b) => b.type === 'form').buttonLabel, 'Send my guide');
   assert.equal(last.blocks.find((b) => b.type === 'hero').text, 'Check your inbox!');
-  assert.match(seen.at(-1).body.output_config.format.schema.properties.template.description, /optin, sales, pricing, upsell, newsletter, consult/);
+  assert.match(seen.at(-1).body.output_config.format.schema.properties.template.description, /optin, sales, vsl, webinar, pricing, upsell, newsletter, consult/);
   // An unknown template name from the model falls back to a keyword guess.
-  fakeReply = { json: { template: 'webinar', name: 'News', headline: 'h', subheadline: 's', button: 'b', thank_you: 't' } };
+  fakeReply = { json: { template: 'masterclass', name: 'News', headline: 'h', subheadline: 's', button: 'b', thank_you: 't' } };
   assert.equal((await c('POST', '/api/funnels/describe', { sentence: 'A monthly newsletter about pottery' })).body.template, 'newsletter');
   assert.equal((await c('POST', '/api/funnels/describe', { sentence: 'short' })).status, 400);
 

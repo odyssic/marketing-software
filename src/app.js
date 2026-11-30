@@ -1288,7 +1288,17 @@ function createApp({ dbPath, assistantBrain = null } = {}) {
 
   api.post('/preview', async (req, res) => {
     const { blocks, settings, name } = req.body || {};
-    res.json({ html: renderPage({ title: name || 'Preview', blocks, settings, products: await productsMap(req.accountId), preview: true,
+    // Webinar blocks show the class: from this page's own Webinar block, or from the flow's.
+    let webinar = null;
+    if (Array.isArray(blocks) && blocks.some((b) => ['webinar', 'room', 'classtime'].includes(b?.type))) {
+      const { scheduleOf } = require('./webinars');
+      const own = blocks.find((b) => b?.type === 'webinar');
+      const step = req.body.step ? await db.get('SELECT s.funnel_id FROM funnel_steps s JOIN funnels f ON f.id = s.funnel_id WHERE s.id = ? AND f.account_id = ?', Number(req.body.step) || 0, req.accountId) : null;
+      const wb = step ? await webinars.forFunnel(step.funnel_id) : null;
+      const w = (own && scheduleOf(own)) || wb?.schedule;
+      webinar = w ? { title: w.title, start: w.start.getTime(), end: w.end.getTime(), replayUntil: w.replayUntil.getTime(), minutes: w.minutes, tz: w.tz, video: w.video, live: w.live, room: '' } : { unset: true };
+    }
+    res.json({ html: renderPage({ title: name || 'Preview', blocks, settings, webinar, products: await productsMap(req.accountId), preview: true,
       testimonials: await approvedTestimonials(db, req.accountId), business: (await getAccount(req.accountId)).name }) });
   });
 
@@ -1756,6 +1766,9 @@ function createApp({ dbPath, assistantBrain = null } = {}) {
   const bookings = registerBookings(app, api, { getDb: () => db, HttpError, id, upsertContact, logEvent, messaging, mailer, publicBase,
     ownerViewing: (...a) => ownerViewing(...a), findPublicStep: (...a) => findPublicStep(...a), attachSource: (...a) => attachSource(...a),
     calsync, stripe, orderToken: (...a) => orderToken(...a), checkout, invoices, fulfilOrder: (...a) => fulfilOrder(...a) });
+  // Webinars: seats, reminders, the watch room and replay.
+  const webinars = require('./webinars').createWebinars({ getDb: () => db, upsertContact, logEvent, messaging, publicBase });
+  webinars.routes(app);
   // The AI assistant: answers leads by text, email and form, books times, hands over to a person.
   // On Netlify, answers run in a background function so the webhook returns at once; locally, in-process.
   const onNetlify = Boolean(process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.NETLIFY) && !process.env.RILLY_IN_BACKGROUND;
@@ -1880,6 +1893,7 @@ function createApp({ dbPath, assistantBrain = null } = {}) {
       pageHref: chrome.pageHref || ((slug) => `/f/${funnel.slug}/${slug}`), home: chrome.site?.home || `/f/${funnel.slug}` }) : null;
     if (course?.locked) Object.assign(page, { blocks: course.lockedBlocks, settings: { ...page.settings, seoTitle: '', seoDescription: '', seoSummary: '' } });
     const buyer = page.blocks.some((x) => x.type === 'pricing') ? await buyerOrder(req, funnel) : null;
+    const webinar = await webinars.pageData(funnel, page.blocks, draft ? null : req.query.s);
     const src = draft ? null : attribution.remember(req, res, auth.parseCookies(req.headers.cookie), [...ownHostList(), req.hostname.toLowerCase()]);
     if (!draft && req.query.ref) await affiliates.track(req, res, funnel.account_id);
     const [products] = await Promise.all([
@@ -1892,7 +1906,7 @@ function createApp({ dbPath, assistantBrain = null } = {}) {
     // Website chat, when it's on, sits on every page (not in embedded copies).
     const chatTag = !embed && (await getAccount(funnel.account_id)).chat_on ? chat.tagFor({ id: funnel.account_id }) : '';
     res.type('html').send((draft && !embed ? '<div style="position:sticky;top:0;z-index:9;background:#fef3c7;color:#92400e;font:600 14px system-ui;text-align:center;padding:8px">Draft preview: only you can see this page until the funnel is published.</div>' : '') + withChat(chatTag, renderPage({
-      title: step.name, blocks: page.blocks, settings: page.settings, embed,
+      title: step.name, blocks: page.blocks, settings: page.settings, embed, webinar,
       ...chrome, ...(course && !embed ? { course: course.course } : {}),
       nextUrl: withEmbed(nextUrl), noUrl: withEmbed(noUrl), formAction: withEmbed(`/f/${funnel.slug}/${step.slug}/optin`), buyAction: `/f/${funnel.slug}/${step.slug}/buy`,
       trackAction: draft ? '' : `/f/${funnel.slug}/${step.slug}/t`,
@@ -1994,12 +2008,14 @@ function createApp({ dbPath, assistantBrain = null } = {}) {
         .catch((e) => console.error('lead magnet email:', e.message));
       await logEvent(db, funnel.account_id, { person_id: contact.id, type: 'note', source: 'funnel', meta: { ...meta, note: `Sent ${what}`, delivered: link, what, tracked: Boolean(own) } }, { recompute: false });
     }
+    const seatToken = await webinars.seat({ funnelId: funnel.id, contact: { ...contact, email: String(req.body.email || contact.email || '').trim().toLowerCase(), first_name: String(req.body.first_name || '').trim() || contact.first_name } }).catch((e) => { console.error('webinar seat:', e.message); return null; });
     const optSrc = await attachSource(db, contact.id, req);
     await db.run("INSERT INTO page_events (account_id, funnel_id, step_id, type, contact_id, variant, source) VALUES (?, ?, ?, 'optin', ?, ?, ?)",
       funnel.account_id, funnel.id, step.id, contact.id, variantFor(req, null, step), optSrc?.source || '');
     await funnelKit.decideWinner(step.id);
     const emb = req.query.embed === '1';
-    if (nextUrl !== '#') return res.redirect(303, emb && nextUrl.startsWith('/') ? `${nextUrl}${nextUrl.includes('?') ? '&' : '?'}embed=1` : nextUrl);
+    const withSeat = (u) => (seatToken && u.startsWith('/') ? `${u}${u.includes('?') ? '&' : '?'}s=${seatToken}` : u);
+    if (nextUrl !== '#') return res.redirect(303, withSeat(emb && nextUrl.startsWith('/') ? `${nextUrl}${nextUrl.includes('?') ? '&' : '?'}embed=1` : nextUrl));
     res.type('html').send(`<!doctype html><meta name="viewport" content="width=device-width"><p style="font:20px system-ui;text-align:center;margin-top:${emb ? '40px' : '20vh'}">Thanks! You are subscribed.</p>${emb ? '<script>parent.postMessage({rillyEmbed:document.documentElement.scrollHeight},"*")</script>' : ''}`);
   });
 
@@ -2295,7 +2311,7 @@ ${order.status === 'paid' ? '<p>This order is already paid.</p>' : `<label>Name<
     await init();
     trust.markJobs();
     const bill = require('./billing').planOf({ plan_status: 'trialing', created_at: now });
-    return { ...(await assistant.runQueue(now)), ...(await trust.watchAll(now)), ...(await trust.trialReminders(now, { enabled: bill.enabled, trialDays: bill.trialDays, price: formatMoney(bill.priceCents, bill.currency) })), ...(await bookings.expireHolds(now)), ...(await workflows.processDue({ now })), ...(await digest.sendDue(now)), ...(await bookings.sendReminders(now)), ...(await checkout.recoverCheckouts(now)), ...(await askForReviews(now)), ...(await sendScheduled(now)), ...(await invoices.remindOverdue(now)), ...(await onboarding.sendDue(now)), ...(await reports.sendDue(now)), ...(await integrations.processDue(now)), ...(await courses.sendUnlocks(now)), ...(await community.runJobs(now)), ...(await calsync.syncDue(now)), ...(await affiliates.processDue(now)) };
+    return { ...(await assistant.runQueue(now)), ...(await trust.watchAll(now)), ...(await trust.trialReminders(now, { enabled: bill.enabled, trialDays: bill.trialDays, price: formatMoney(bill.priceCents, bill.currency) })), ...(await bookings.expireHolds(now)), ...(await workflows.processDue({ now })), ...(await digest.sendDue(now)), ...(await bookings.sendReminders(now)), ...(await webinars.sendDue(now)), ...(await checkout.recoverCheckouts(now)), ...(await askForReviews(now)), ...(await sendScheduled(now)), ...(await invoices.remindOverdue(now)), ...(await onboarding.sendDue(now)), ...(await reports.sendDue(now)), ...(await integrations.processDue(now)), ...(await courses.sendUnlocks(now)), ...(await community.runJobs(now)), ...(await calsync.syncDue(now)), ...(await affiliates.processDue(now)) };
   };
   app.getDb = () => db; // for tests (seeding history)
   app.messaging = messaging; // for tests (signing tracking links)
