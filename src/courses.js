@@ -28,7 +28,7 @@ const fmtDay = (d, now = new Date()) => d.toLocaleDateString('en-US', { weekday:
   ...(d.getUTCFullYear() !== now.getUTCFullYear() ? { year: 'numeric' } : {}) });
 const shortDay = (d) => d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 
-function registerCourses(app, api, { getDb, HttpError, id, messaging, members, getFunnel, portalExtra = async () => '' }) {
+function registerCourses(app, api, { getDb, HttpError, id, messaging, members, getFunnel, portalExtra = async () => '', downloadLink = async () => '' }) {
   const db = () => getDb();
 
   // The course in menu order. Hidden pages stay out of the menu (but keep working by link).
@@ -204,13 +204,16 @@ function registerCourses(app, api, { getDb, HttpError, id, messaging, members, g
         ${prog.total ? `<span class="m">${prog.done} of ${prog.total} lessons done</span><span class="bar"><i style="width:${prog.pct}%"></i></span>` : '<span class="m">Members area</span>'}
         <span class="go">${prog.done && prog.done < prog.total ? 'Continue' : 'Open'} &rarr;</span></a>`);
     }
-    const orders = await db().all(`SELECT id, product_name, amount_cents, currency, paid_at, created_at FROM orders
+    const orders = await db().all(`SELECT id, product_id, product_name, amount_cents, currency, paid_at, created_at, ship_to, shipped_at, tracking FROM orders
       WHERE account_id = ? AND contact_id = ? AND status = 'paid' ORDER BY COALESCE(paid_at, created_at) DESC LIMIT 100`, acct.id, c.id);
+    // Digital: download it again any time. Physical: whether it's been posted, and its tracking.
+    for (const o of orders) o.download = await downloadLink(o.product_id, acct.id, c.id).catch(() => '');
+    const shipLine = (o) => (!o.ship_to ? '' : o.shipped_at ? `<br><span class="m">Shipped ${esc(shortDay(new Date(o.shipped_at)))}${o.tracking ? (/^https?:\/\//i.test(o.tracking) ? ` · <a href="${esc(o.tracking)}" rel="noopener" target="_blank">Track it</a>` : ` · tracking ${esc(o.tracking)}`) : ''}</span>` : '<br><span class="m">Being prepared</span>');
     page(res, acct, 'Your account', { signedIn: c.email, html: `<h1>Hi ${esc(c.first_name || 'there')}</h1>
       ${await portalExtra(acct, c)}
       <h2>Your courses</h2>${cards.length ? `<div class="grid">${cards.join('')}</div>` : '<p class="m card">No courses yet.</p>'}
-      <h2>Your orders</h2>${orders.length ? `<div class="card list">${orders.map((o) => `<div class="row"><span><b>${esc(o.product_name)}</b><br><span class="m">${esc(shortDay(new Date(o.paid_at || o.created_at)))}, ${new Date(o.paid_at || o.created_at).getUTCFullYear()}</span></span>
-        <span class="amt">${esc(formatMoney(o.amount_cents, o.currency))}</span><a href="/my/${acct.handle}/receipt/${o.id}">Receipt</a></div>`).join('')}</div>` : '<p class="m card">No orders yet.</p>'}` });
+      <h2>Your orders</h2>${orders.length ? `<div class="card list">${orders.map((o) => `<div class="row"><span><b>${esc(o.product_name)}</b><br><span class="m">${esc(shortDay(new Date(o.paid_at || o.created_at)))}, ${new Date(o.paid_at || o.created_at).getUTCFullYear()}</span>${shipLine(o)}</span>
+        <span class="amt">${esc(formatMoney(o.amount_cents, o.currency))}</span>${o.download ? `<a href="${esc(o.download)}">Download</a>` : ''}<a href="/my/${acct.handle}/receipt/${o.id}">Receipt</a></div>`).join('')}</div>` : '<p class="m card">No orders yet.</p>'}` });
   });
   app.post('/my/:acct/login', form, async (req, res) => {
     const acct = await account(req.params.acct);

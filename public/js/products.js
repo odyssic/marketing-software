@@ -9,7 +9,12 @@ async function viewProducts(tab) {
   if (tab === 'coupons') return viewCouponsTab();
   if (tab === 'partners') return viewPartnersTab();
   const orders = tab === 'orders';
-  const items = await api('GET', orders ? '/api/orders' : '/api/products');
+  let items = await api('GET', orders ? '/api/orders' : '/api/products');
+  // Orders: everything, or just the ones to post, or the ones already posted.
+  const toShip = orders ? items.filter((o) => o.status === 'paid' && o.ship_to && !o.shipped_at) : [];
+  const shipView = orders ? (new URLSearchParams(location.hash.split('?')[1] || '').get('ship') || '') : '';
+  const allOrders = items;
+  if (shipView === 'to') items = toShip; else if (shipView === 'done') items = items.filter((o) => o.shipped_at);
   const p = state.me.payments;
   shell('products', `
     <div class="head"><div><h1>Products</h1><div class="muted">What you sell, and the orders that come in.</div></div>
@@ -17,7 +22,21 @@ async function viewProducts(tab) {
     ${p.connected ? (p.testKey ? `<p class="test-note">${icon('info')}<span>Stripe test key: checkouts use test cards, no real money moves.</span></p>` : '')
       : `<p class="test-note">${icon('info')}<span>Test mode: no card is charged until you <a href="#/settings">connect Stripe</a>.</span></p>`}
     ${productTabs(orders ? 'orders' : 'products')}
+    ${orders && allOrders.some((o) => o.ship_to) ? `<div class="seg ship-seg" role="tablist">${[['', `All (${allOrders.length})`], ['to', `To ship (${toShip.length})`], ['done', `Shipped (${allOrders.filter((o) => o.shipped_at).length})`]].map(([k, l]) => `<a href="#/products/orders${k ? `?ship=${k}` : ''}" class="${shipView === k ? 'on' : ''}">${l}</a>`).join('')}</div>` : ''}
     ${orders ? ordersHtml(items) : productsHtml(items)}`);
+  if (orders) {
+    $$('[data-ship]').forEach((b) => { b.onclick = async () => {
+      const o = items.find((x) => x.id === Number(b.dataset.ship));
+      const r = await modal(`Mark order #${o.id} shipped`, `<p class="small">${esc(o.product_name)} to:<br><b>${esc(o.ship_to).replace(/\n/g, '<br>')}</b></p>
+        <label class="f">Tracking number or link <span class="hint">optional</span><input name="tracking" placeholder="e.g. 9400 1000 0000 0000 0000 00 or https://…"></label>
+        <label class="check"><input type="checkbox" name="notify" checked> Email ${esc(o.email)} that it’s on its way</label>`,
+      { submit: 'Mark shipped', onSubmit: (v) => api('PUT', `/api/orders/${o.id}/shipping`, { shipped: true, tracking: v.tracking, notify: v.notify }) });
+      if (!r) return;
+      toast(r.emailed ? 'Marked shipped and emailed the buyer' : 'Marked shipped');
+      viewProducts('orders');
+    }; });
+    $$('[data-unship]').forEach((b) => { b.onclick = async () => { await api('PUT', `/api/orders/${b.dataset.unship}/shipping`, { shipped: false }); toast('Moved back to To ship'); viewProducts('orders'); }; });
+  }
 
   const form = (pr = {}) => `
     <label class="f">Product name<input name="name" required value="${esc(pr.name)}" placeholder="e.g. Lifetime access"></label>
@@ -133,7 +152,9 @@ const ordersHtml = (items) => (items.length ? `<div class="card table-wrap"><tab
   <tr><th>Order</th><th>Product</th><th>Buyer</th><th>Amount</th><th>Status</th><th>Date</th></tr>
   ${items.map((o) => `<tr><td>#${o.id}${o.mode === 'test' ? ' <span class="pill">test</span>' : ''}</td><td>${esc(o.product_name)}<div class="muted small">${esc(o.funnel_name || '')}</div></td>
     <td>${esc(o.email) || '<span class="muted">—</span>'}${o.ship_to ? `<div class="ship-to">${icon('truck')}<span>${esc(o.ship_to).replace(/\n/g, '<br>')}</span></div>` : ''}</td><td>${esc(o.amountLabel)}${o.coupon_code ? `<div class="muted small">${esc(o.discountLabel)} off with ${esc(o.coupon_code)}</div>` : ''}${o.plan_parts ? `<div class="muted small">first of ${o.plan_parts} payments</div>` : ''}${o.trial_days ? `<div class="muted small">${o.trial_days}-day free trial</div>` : ''}</td>
-    <td><span class="pill ${o.status === 'paid' ? 'ok' : ''}">${o.status === 'pending' ? 'abandoned / pending' : esc(o.status)}</span></td>
+    <td><span class="pill ${o.status === 'paid' ? 'ok' : ''}">${o.status === 'pending' ? 'abandoned / pending' : esc(o.status)}</span>${o.status === 'paid' && o.ship_to ? (o.shipped_at
+      ? `<div class="ship-state"><span class="pill">${icon('truck')} Shipped ${fmtDate(o.shipped_at)}</span>${o.tracking ? `<div class="muted small">${/^https?:\/\//i.test(o.tracking) ? `<a href="${esc(o.tracking)}" target="_blank" rel="noopener">Tracking</a>` : esc(o.tracking)}</div>` : ''}<button type="button" class="btn sm ghost" data-unship="${o.id}">Undo</button></div>`
+      : `<div class="ship-state"><span class="pill warn">To ship</span><button type="button" class="btn sm" data-ship="${o.id}">${icon('truck')} Mark shipped</button></div>`) : ''}</td>
     <td class="muted small">${fmtDate(o.paid_at || o.created_at)}</td></tr>`).join('')}
   </table></div>` : '<div class="card empty"><div class="big">' + icon('receipt') + '</div><h2>No orders yet</h2><p>Orders appear here when someone buys from a page or pays an invoice or payment link.</p></div>');
 

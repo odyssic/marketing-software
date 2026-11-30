@@ -2177,3 +2177,8 @@ table.usage { width: 100%; font-size: .88rem; } table.usage th, table.usage td {
 .aid-out small { display: block; margin-top: 4px; font-size: .7rem; opacity: .8; }
 .aid-tag { display: inline-block; font-size: .62rem; font-weight: 700; letter-spacing: .04em; background: rgba(255, 255, 255, .22); border-radius: 4px; padding: 1px 5px; margin-right: 6px; vertical-align: 1px; }
 .aid-note { align-self: center; font-size: .75rem; color: #1f6a5e; background: #e6f4f1; border-radius: 999px; padding: 4px 10px; }
+
+.ship-seg { margin: 0 0 12px; }
+.ship-state { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-top: 6px; }
+.seg a { padding: 5px 12px; font-size: .82rem; color: var(--muted); text-decoration: none; background: #fff; }
+.seg a.on { background: var(--brand-soft); color: var(--brand); font-weight: 600; }

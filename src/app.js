@@ -310,6 +310,13 @@ function createApp({ dbPath, assistantBrain = null } = {}) {
   }
   // What they bought, straight to their inbox: an uploaded file as a personal download
   // link (each download is counted on their record), or the product's link.
+  // A buyer's own link to what they bought: their counted link to an uploaded file, or the product's link.
+  async function productLink(product, accountId, contactId) {
+    if (!product?.deliver_url) return '';
+    const own = files.ownFileId(product.deliver_url);
+    const ownOk = own && await db.get('SELECT 1 FROM uploads WHERE id = ? AND account_id = ?', own, accountId);
+    return ownOk ? files.linkFor(contactId, own) : product.deliver_url;
+  }
   async function deliverProduct(order) {
     const product = order.product_id && await db.get('SELECT * FROM products WHERE id = ?', order.product_id);
     if (!product?.deliver_url) return;
@@ -317,9 +324,7 @@ function createApp({ dbPath, assistantBrain = null } = {}) {
     const contact = o?.contact_id && await db.get('SELECT * FROM contacts WHERE id = ?', o.contact_id);
     if (!contact?.email) return;
     const account = await getAccount(order.account_id);
-    const own = files.ownFileId(product.deliver_url);
-    const ownOk = own && await db.get('SELECT 1 FROM uploads WHERE id = ? AND account_id = ?', own, order.account_id);
-    const link = ownOk ? files.linkFor(contact.id, own) : product.deliver_url;
+    const link = await productLink(product, order.account_id, contact.id);
     await messaging.sendTransactional({ account, to: contact.email, contactId: contact.id,
       subject: `Here’s your ${product.name}`,
       text: `Hi ${contact.first_name || 'there'},\n\nThank you for your order! Here’s your ${product.name}:\n${link}\n\nSave this email so you can find it again. Any trouble opening it? Just reply and we’ll help.\n\n${account.from_name || account.name}` });
@@ -917,6 +922,28 @@ function createApp({ dbPath, assistantBrain = null } = {}) {
     res.json((await db.all(`SELECT o.*, f.name AS funnel_name FROM orders o LEFT JOIN funnels f ON f.id = o.funnel_id
       WHERE o.account_id = ? ORDER BY o.id DESC LIMIT 500`, req.accountId))
       .map((o) => ({ ...o, amountLabel: formatMoney(o.amount_cents, o.currency), discountLabel: formatMoney(o.discount_cents || 0, o.currency) })));
+  });
+  // Physical orders: mark it shipped (with a tracking number or link, and an email to the buyer), or undo.
+  api.put('/orders/:id/shipping', async (req, res) => {
+    const o = await db.get('SELECT * FROM orders WHERE id = ? AND account_id = ?', id(req.params.id), req.accountId);
+    if (!o) throw new HttpError(404, 'Order not found');
+    if (o.status !== 'paid') throw new HttpError(400, 'Only paid orders can be shipped');
+    if (!req.body?.shipped) {
+      await db.run("UPDATE orders SET shipped_at = NULL, tracking = '' WHERE id = ?", o.id);
+      return res.json({ shipped_at: null, tracking: '' });
+    }
+    const tracking = String(req.body.tracking || '').trim().slice(0, 300);
+    const r = await db.get('UPDATE orders SET shipped_at = COALESCE(shipped_at, now()), tracking = ? WHERE id = ? RETURNING shipped_at', tracking, o.id);
+    let emailed = false;
+    if (req.body.notify !== false && o.email) {
+      const account = await getAccount(req.accountId);
+      const first = o.contact_id ? (await db.get('SELECT first_name FROM contacts WHERE id = ?', o.contact_id))?.first_name : '';
+      const track = !tracking ? '' : /^https?:\/\//i.test(tracking) ? `\n\nTrack it here:\n${tracking}` : `\n\nTracking number: ${tracking}`;
+      await messaging.sendTransactional({ account, to: o.email, contactId: o.contact_id, subject: `Your ${o.product_name} is on its way`,
+        text: `Hi ${first || 'there'},\n\nGood news: your ${o.product_name} is in the post.${track}\n\nIt’s going to:\n${o.ship_to}\n\nAny questions, just reply.\n\n${account.from_name || account.name}` });
+      emailed = true;
+    }
+    res.json({ shipped_at: r.shipped_at, tracking, emailed });
   });
 
   // Funnels
@@ -1721,7 +1748,8 @@ function createApp({ dbPath, assistantBrain = null } = {}) {
   registerAnalytics(api, { getDb: () => db, formatMoney });
   const members = registerMembers(app, api, { getDb: () => db, HttpError, id, upsertContact, messaging, publicBase, getSecret: () => secret,
     createFunnel: (...x) => createFunnel(...x), getFunnel: (...x) => getFunnel(...x) });
-  const courses = registerCourses(app, api, { getDb: () => db, HttpError, id, messaging, members, getFunnel: (...x) => getFunnel(...x), portalExtra: (...x) => community.portalCard(...x) });
+  const courses = registerCourses(app, api, { getDb: () => db, HttpError, id, messaging, members, getFunnel: (...x) => getFunnel(...x), portalExtra: (...x) => community.portalCard(...x),
+    downloadLink: async (productId, accountId, contactId) => productLink(productId && await db.get('SELECT deliver_url FROM products WHERE id = ?', productId), accountId, contactId) });
   const community = registerCommunity(app, api, { getDb: () => db, HttpError, id, upsertContact, logEvent, messaging, members, courses, ownerViewing: (...a) => ownerViewing(...a) });
   const texting = registerTexting(app, api, { getDb: () => db, HttpError, id, upsertContact, logEvent, messaging, publicBase, getSecret: () => secret });
   // No surprises: texting limits, email health, a daily checkout watchdog, the status page, help.

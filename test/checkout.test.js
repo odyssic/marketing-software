@@ -185,6 +185,15 @@ test('a product that ships: checkout asks for the address, free or paid shipping
   await v('GET', `/checkout/success/${s.client_reference_id}?session_id=${s.id}`);
   const order = (await c('GET', '/api/orders')).body.find((o) => String(o.id) === String(s.client_reference_id));
   assert.equal(order.ship_to, 'Bea Buyer\n1 Main St\nTaylor MI 48180\nUS');
+  // To ship, then shipped with a tracking number: the buyer hears it's on its way; undo puts it back.
+  assert.equal(order.shipped_at, null);
+  const sh = (await c('PUT', `/api/orders/${order.id}/shipping`, { shipped: true, tracking: '9400 1000 0000' })).body;
+  assert.ok(sh.shipped_at); assert.equal(sh.emailed, true);
+  const told = (await c('GET', '/api/outbox')).body.find((m) => m.subject === 'Your The Book is on its way');
+  assert.ok(told); assert.match(told.body, /Tracking number: 9400 1000 0000/); assert.match(told.body, /1 Main St/);
+  assert.equal((await c('PUT', `/api/orders/${order.id}/shipping`, { shipped: false })).body.shipped_at, null);
+  assert.equal((await c('GET', '/api/orders')).body.find((o) => o.id === order.id).shipped_at, null);
+  assert.equal((await c('PUT', '/api/orders/999999/shipping', { shipped: true })).status, 404);
   // Ships at a cost.
   await c('PUT', `/api/products/${productId}`, { name: 'The Book', price: '7.95', currency: 'usd', billing: 'one_time', ships: true, shipping: '4.50' });
   await client()('POST', `/f/${funnel.slug}/pricing/buy`, null, { form: { block: block.id } });

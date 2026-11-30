@@ -277,4 +277,11 @@ test('a product’s file is emailed to the buyer as a personal download link; it
   const got = await raw('GET', dl);
   assert.equal(got.status, 200);
   assert.match(got.text, /Glaze recipes/);
+  // Lost the email? Their account page has the download too.
+  const me = (await c('GET', '/api/me')).body;
+  await raw('POST', `/my/${me.account.handle}/login`, { form: { email: 'lu@example.com' } });
+  const enter = linkIn((await mails(c, 'lu@example.com')).find((m) => /courses and orders/.test(m.body)), /https?:\/\/\S+\/my\/\S+\/enter\/\S+/);
+  const signedIn = await raw('GET', enter);
+  const acct = await raw('GET', `/my/${me.account.handle}`, { cookie: signedIn.cookie });
+  assert.match(acct.text, /Glaze Recipe Book/); assert.match(acct.text, /href="[^"]*\/dl\/[^"]+">Download</);
 });

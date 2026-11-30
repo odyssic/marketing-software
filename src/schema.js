@@ -753,6 +753,9 @@ ALTER TABLE testimonials ADD COLUMN IF NOT EXISTS photo TEXT NOT NULL DEFAULT ''
 ALTER TABLE products ADD COLUMN IF NOT EXISTS ships INT NOT NULL DEFAULT 0;
 ALTER TABLE products ADD COLUMN IF NOT EXISTS shipping_cents INT NOT NULL DEFAULT 0;
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS ship_to TEXT NOT NULL DEFAULT '';
+-- Physical orders: when it went in the post, and the tracking number or link.
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS shipped_at TIMESTAMPTZ;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS tracking TEXT NOT NULL DEFAULT '';
 -- How emails look: 'letter' (plain, personal) or 'branded' (logo band, white card).
 ALTER TABLE accounts ADD COLUMN IF NOT EXISTS email_look TEXT NOT NULL DEFAULT 'letter';
 -- Clicks on a page's buttons and links (by block and words), and how far each visit scrolled.
