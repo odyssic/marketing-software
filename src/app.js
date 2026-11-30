@@ -475,6 +475,9 @@ function createApp({ dbPath, assistantBrain = null } = {}) {
   const team = registerTeam(api, { getDb: () => db, HttpError, id, publicBase: () => publicBase() });
   team.publicRoutes(api);
   api.use(auth.requireAuth(() => db));
+  // "View as client": the agency sees the business exactly as their client does, and nothing can be changed.
+  api.use((req, res, next) => (req.get('x-view-as') === 'client' && !['GET', 'HEAD'].includes(req.method) && !/^\/(auth\b|accounts\/\d+\/switch$)/.test(req.path)
+    ? res.status(423).json({ error: 'You’re viewing as your client, so changes are off. Exit client view to edit.' }) : next()));
   team.privateRoutes(api);
   const reports = createReports({ getDb: () => db, HttpError, publicBase: () => publicBase() });
   reports.register(api);
@@ -1763,6 +1766,10 @@ function createApp({ dbPath, assistantBrain = null } = {}) {
   app.assistant = assistant;
   app.runAssistant = () => assistant.runQueue();
   assistant.routes(api);
+  // Done-for-you: whole-business snapshots and usage rebilling for agencies.
+  const isOwner = async (userId, accountId) => Boolean(await db.get("SELECT 1 FROM memberships WHERE user_id = ? AND account_id = ? AND role = 'owner'", userId, accountId));
+  require('./snapshots').registerSnapshots(api, { getDb: () => db, HttpError, id, uniqueFunnelSlug, mine: isOwner });
+  require('./rebill').registerRebill(api, { getDb: () => db, HttpError, id, invoices, formatMoney });
   calsync.register(app, api);
   integrations.register(app, api); // also mounts the public API at /api/v1 (before /api below)
   api.use((req, res) => res.status(404).json({ error: 'Not found' }));

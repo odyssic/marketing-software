@@ -50,7 +50,7 @@ async function api(method, url, body) {
 async function apiCall(method, url, body) {
   const res = await fetch(url, {
     method,
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...(viewingAsClient() ? { 'X-View-As': 'client' } : {}) },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const data = res.headers.get('content-type')?.includes('json') ? await res.json() : await res.text();
@@ -377,11 +377,13 @@ function shell(section, html) {
       <nav class="nav">${NAV.filter(([k]) => !(state.me.account.hidden_sections || []).includes(k)).map(([k, i, l]) => `<a href="#/${k}" class="${(FLOW_SECTIONS.includes(section) ? 'flows' : NAV_HOME[section] || section) === k ? 'active' : ''}"><span class="ico">${i}</span>${l}${k === 'inbox' ? '<span class="nav-badge" data-unread hidden></span>' : ''}</a>`).join('')}</nav>
       <div class="foot"><button type="button" class="help-btn" data-help>${icon('info')} Stuck? Ask here</button><div class="muted">${esc(state.me.user.email)}</div><button data-logout>Sign out</button></div>
     </aside>
-    <main class="main">${planBanner()}${html}</main>${phoneTabs(section)}</div>`;
+    <main class="main">${viewingAsClient() ? `<div class="viewas-bar">${icon('eye')} <span>Viewing <b>${esc(state.me.account.name)}</b> as your client sees it. Read-only: changes are off.</span><button type="button" class="btn sm" data-viewasexit>Exit client view</button></div>` : ''}${planBanner()}${html}</main>${phoneTabs(section)}</div>`;
   $('[data-logout]').onclick = logout;
   bindPhoneTabs();
   $('[data-find]').onclick = () => openFinder();
   $('[data-help]').onclick = () => askForHelp();
+  const vx = $('[data-viewasexit]'); if (vx) vx.onclick = exitClientView;
+  if (viewingAsClient()) document.body.classList.add('viewas'); else document.body.classList.remove('viewas');
   applyAgencyBrand();
   refreshUnread();
   $('[data-acct]').onclick = (e) => { e.stopPropagation(); accountMenu(e.currentTarget); };
@@ -450,12 +452,19 @@ async function switchAccount(accountId) {
   route();
 }
 async function newSubAccount() {
+  // Fill the snapshot list once the dialog is open (it may be empty).
+  api('GET', '/api/snapshots').then((snaps) => { const f = $('[data-snappick]'); if (!f || !snaps.length) return; f.hidden = false; $('select', f).innerHTML += snaps.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join(''); }).catch(() => {});
   const b = state.me.billing || {};
   const cost = b.enabled && b.extraCents && b.status !== 'comped' ? `<p class="small plan-note">${icon('info')} Each extra business adds ${planMoney(b.extraCents, b.currency)}/month to your plan${b.status === 'trialing' ? ' once your free trial ends' : ''}.</p>` : '';
   const r = await modal('New sub-account', `<p class="muted small">A separate workspace for another business: its own people, pages, emails and dashboard.</p>${cost}
     <label class="f">Business name<input name="name" required placeholder="e.g. Corner Bakery"></label>
-    <label class="f">What kind of business?<select name="business_type">${BUSINESS_OPTIONS}</select></label>`,
-  { submit: 'Create and switch', onSubmit: (v) => api('POST', '/api/accounts', { ...v, switch: true }) });
+    <label class="f">What kind of business?<select name="business_type">${BUSINESS_OPTIONS}</select></label>
+    <label class="f" data-snappick hidden>Start from a snapshot <span class="hint">optional: pages, follow-ups, products, calendar and AI set up for you</span><select name="snapshot"><option value="">— Start empty —</option></select></label>`,
+  { submit: 'Create and switch', onSubmit: async (v) => {
+    const made = await api('POST', '/api/accounts', { name: v.name, business_type: v.business_type, switch: true });
+    if (v.snapshot) await api('POST', `/api/snapshots/${v.snapshot}/apply`, { to_account: made.id });
+    return made;
+  } });
   if (r) { state.me = await api('GET', '/api/me'); toast(`Created ${state.me.account.name}`); location.hash = '#/'; route(); }
 }
 
@@ -636,4 +645,17 @@ async function askForHelp() {
     onSubmit: (v) => api('POST', '/api/help', { question: v.question, page: location.hash, errors: RECENT_ERRORS.join('\n') }) });
   if (!r) return;
   modal('Here’s what we found', `<div class="help-ans">${esc(r.answer)}</div>${r.passed && !/real person/.test(r.answer) ? '<p class="hint">A person will also follow up by email.</p>' : ''}`, { submit: 'Thanks' });
+}
+
+// View as client: switch into the client's business and see it the way they do (no agency tools), read-only.
+const viewingAsClient = () => { try { return sessionStorage.getItem('rillyViewAs') === 'client'; } catch { return false; } };
+async function viewAsClient(accountId) {
+  try { sessionStorage.setItem('rillyViewAs', 'client'); sessionStorage.setItem('rillyViewFrom', String(state.me.account.id)); } catch { /* private mode */ }
+  await api('POST', `/api/accounts/${accountId}/switch`).catch(() => {});
+  state.me = await api('GET', '/api/me'); location.hash = '#/'; route();
+}
+async function exitClientView() {
+  let from = null; try { from = sessionStorage.getItem('rillyViewFrom'); sessionStorage.removeItem('rillyViewAs'); sessionStorage.removeItem('rillyViewFrom'); } catch { /* ignore */ }
+  if (from) await api('POST', `/api/accounts/${from}/switch`).catch(() => {});
+  state.me = await api('GET', '/api/me'); toast('Back to your view'); route();
 }

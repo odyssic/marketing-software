@@ -92,6 +92,8 @@ function viewSettings() {
       <p class="muted small">One workspace per business. Each has its own people, pages, emails and dashboard.</p>
       <div data-sublist class="muted small">Loading…</div>
     </div>
+    <div class="card" style="max-width:560px;margin-top:16px" data-snapshots><h2>Snapshots</h2><p class="muted small">Loading…</p></div>
+    <div class="card" style="max-width:560px;margin-top:16px" data-usage hidden></div>
     <div class="card" style="max-width:560px;margin-top:16px" data-datacard>
       <h2>Your data</h2>
       <p class="muted small">Download everything (people, events, orders, subscriptions, campaigns, pages, deals) at any time.</p>
@@ -195,9 +197,10 @@ function viewSettings() {
   api('GET', '/api/accounts').then(({ accounts, current }) => {
     $('[data-sublist]').innerHTML = accounts.map((a) => `<div class="li"><span><b style="color:var(--text)">${esc(a.name)}</b>
       ${a.id === current ? ' <span class="pill ok">current</span>' : ''}<br>${a.people} people · ${a.funnels} funnels</span>
-      <span class="row">${a.id === current ? '' : `<button class="btn sm" data-sw="${a.id}">Switch</button>`}
+      <span class="row">${a.id === current ? '' : `<button class="btn sm" data-sw="${a.id}">Switch</button>`}${accounts.length > 1 && a.role === 'owner' ? `<button class="btn sm ghost" data-viewas="${a.id}" title="See it exactly as your client does, read-only">${icon('eye')} View as client</button>` : ''}
       ${accounts.length > 1 ? `<button class="btn sm danger" data-delacct="${a.id}">Delete</button>` : ''}</span></div>`).join('');
     $$('[data-sw]').forEach((b) => { b.onclick = () => switchAccount(Number(b.dataset.sw)); });
+    $$('[data-viewas]').forEach((b) => { b.onclick = () => viewAsClient(Number(b.dataset.viewas)); });
     $$('[data-delacct]').forEach((b) => { b.onclick = async () => {
       const a = accounts.find((x) => x.id === Number(b.dataset.delacct));
       const r = await modal(`Delete ${a.name}?`, `<p>This permanently deletes <b>${esc(a.name)}</b> and everything in it: ${a.people} people, ${a.funnels} funnels, emails, orders and deals. It can’t be undone.</p>
@@ -251,6 +254,8 @@ function viewSettings() {
   { const m = location.hash.match(/[?&]s=([a-z]+)/); if (m) setTimeout(() => $(`#set-${m[1]}`)?.scrollIntoView({ block: 'start' }), 50); }
   loadTextingSettings();
   loadAssistant();
+  loadSnapshots();
+  loadUsage();
   loadWatchdog();
   loadChatSettings();
 }
@@ -358,7 +363,7 @@ const SETTINGS_SECTIONS = [
   ['integrations', 'Integrations', ['[data-integrations]']],
   ['report', 'Monthly report', ['[data-report]']],
   ['agency', 'Agency brand', ['[data-agency]']],
-  ['workspaces', 'Workspaces and data', ['[data-subs]', '[data-datacard]']],
+  ['workspaces', 'Workspaces and data', ['[data-subs]', '[data-snapshots]', '[data-usage]', '[data-datacard]']],
 ];
 function groupSettings() {
   const main = $('.main');
@@ -568,4 +573,56 @@ async function loadAssistant() {
     const t = $('[data-aitier]', card); if (!t) return;
     t.onchange = async () => { try { await api('PUT', '/api/account/plan-tier', { tier: t.value }); toast('Plan updated'); loadAssistant(); } catch (e) { toast(e.message, true); loadAssistant(); } };
   }
+}
+
+// Snapshots: save a whole business setup once, lay it into a new client's business in one go.
+async function loadSnapshots() {
+  const card = $('[data-snapshots]'); if (!card) return;
+  let snaps, accounts;
+  try { [snaps, { accounts }] = await Promise.all([api('GET', '/api/snapshots'), api('GET', '/api/accounts')]); } catch { card.hidden = true; return; }
+  const owned = accounts.filter((a) => a.role === 'owner');
+  const what = (s) => [`${s.pages} page flow${s.pages === 1 ? '' : 's'}`, `${s.followups} follow-up${s.followups === 1 ? '' : 's'}`, `${s.products} product${s.products === 1 ? '' : 's'}`, s.templates ? `${s.templates} email template${s.templates === 1 ? '' : 's'}` : '', s.calendar ? 'calendar hours' : '', s.assistant ? 'AI assistant' : ''].filter(Boolean).join(' · ');
+  card.innerHTML = `<div class="row" style="justify-content:space-between"><h2 style="margin:0">Snapshots</h2><button type="button" class="btn sm primary" data-snapnew>${icon('copy')} Save this business</button></div>
+    <p class="muted small">A whole setup in one: page flows and websites, follow-ups, products, calendar hours, AI assistant, email templates and saved sections. Use it to set up a new client in minutes. People, orders and messages are never copied.</p>
+    ${snaps.length ? snaps.map((s) => `<div class="li snap"><span><b style="color:var(--text)">${esc(s.name)}</b><br>${esc(what(s))}<br><span class="muted">from ${esc(s.source_name)} · ${new Date(s.created_at).toLocaleDateString()}</span></span>
+      <span class="row"><select data-snapto="${s.id}" aria-label="Use in">${owned.map((a) => `<option value="${a.id}" ${a.id === state.me.account.id ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select>
+      <button type="button" class="btn sm" data-snapuse="${s.id}">Use</button><button type="button" class="btn sm ghost danger" data-snapdel="${s.id}" aria-label="Delete snapshot">${icon('trash')}</button></span></div>`).join('')
+    : '<p class="muted small">No snapshots yet. Set up one business the way you like it, then save it here.</p>'}`;
+  $('[data-snapnew]', card).onclick = async () => {
+    const r = await modal('Save this business as a snapshot', `<label class="f">Name<input name="name" placeholder="e.g. Dentist starter setup" value="${esc(state.me.account.name)} setup"></label>`, { submit: 'Save snapshot', onSubmit: (v) => api('POST', '/api/snapshots', v) });
+    if (r) { toast(`Saved: ${what(r)}`); loadSnapshots(); }
+  };
+  $$('[data-snapuse]', card).forEach((b) => { b.onclick = async () => {
+    const to = Number($(`[data-snapto="${b.dataset.snapuse}"]`, card).value), name = owned.find((a) => a.id === to)?.name || 'this business';
+    if (!await modal('Use this snapshot', `<p>Adds its pages, follow-ups, products, email templates and saved sections to <b>${esc(name)}</b>, and sets its calendar hours, AI assistant and look. Nothing already there is removed.</p><p class="muted small">Pages arrive as drafts and follow-ups switched off, so you can check them before anything goes live.</p>`, { submit: 'Use snapshot' })) return;
+    try { const r = await api('POST', `/api/snapshots/${b.dataset.snapuse}/apply`, { to_account: to }); toast(`Added to ${name}: ${r.pages} page flows, ${r.followups} follow-ups, ${r.products} products`); } catch (e) { toast(e.message, true); }
+  }; });
+  $$('[data-snapdel]', card).forEach((b) => { b.onclick = async () => {
+    if (!await confirmBox('Delete this snapshot?', 'Businesses already set up from it stay as they are.')) return;
+    await api('DELETE', `/api/snapshots/${b.dataset.snapdel}`); loadSnapshots();
+  }; });
+}
+
+// Usage rebilling: each client's texting and AI this month, the markup, and an invoice for it.
+async function loadUsage(month) {
+  const card = $('[data-usage]'); if (!card) return;
+  let u; try { u = await api('GET', `/api/agency/usage${month ? `?month=${month}` : ''}`); } catch { return; }
+  if (!u.rows.length) { card.hidden = true; return; }
+  card.hidden = false;
+  const money = (c) => `$${(c / 100).toFixed(2)}`;
+  card.innerHTML = `<div class="row" style="justify-content:space-between"><h2 style="margin:0">Client usage</h2><input type="month" data-umonth value="${esc(u.month)}" aria-label="Month"></div>
+    <p class="muted small">What each client used in texts and AI, what it cost you, and what to bill with your markup. Invoices come from ${esc(u.agency.name)}.</p>
+    <div class="table-wrap"><table class="usage"><tr><th>Business</th><th>Texts</th><th>AI replies</th><th>Cost</th><th>Markup</th><th>Bill</th><th></th></tr>
+    ${u.rows.map((r) => `<tr><td>${esc(r.name)}</td><td>${r.texts}</td><td>${r.ai_replies}</td><td>${money(r.cost_cents)}</td>
+      <td><span class="row" style="gap:4px;flex-wrap:nowrap"><input type="number" min="0" max="1000" step="5" value="${r.markup}" data-umark="${r.id}" style="width:64px" aria-label="Markup for ${esc(r.name)}">%</span></td>
+      <td><b>${money(r.bill_cents)}</b></td><td>${r.invoiced ? '<span class="pill ok">Invoiced</span>' : `<button type="button" class="btn sm" data-uinv="${r.id}" ${r.bill_cents ? '' : 'disabled'}>Invoice</button>`}</td></tr>`).join('')}</table></div>`;
+  $('[data-umonth]', card).onchange = (e) => loadUsage(e.target.value);
+  $$('[data-umark]', card).forEach((x) => { x.onchange = async () => { try { await api('PUT', `/api/agency/usage/${x.dataset.umark}/markup`, { markup: x.value }); loadUsage(u.month); } catch (e) { toast(e.message, true); } }; });
+  $$('[data-uinv]', card).forEach((b) => { b.onclick = async () => {
+    const r0 = u.rows.find((x) => x.id === Number(b.dataset.uinv));
+    const r = await modal(`Invoice ${r0.name}`, `<p>${money(r0.bill_cents)} for ${r0.texts} texts and ${r0.ai_replies} AI replies in ${esc(u.month)}, with your ${r0.markup}% markup.</p>
+      <label class="f">Send to<input name="email" type="email" required value="${esc(r0.email)}"></label><label class="check"><input type="checkbox" name="send" checked> Email it now</label>`,
+    { submit: 'Create invoice', onSubmit: (v) => api('POST', `/api/agency/usage/${r0.id}/invoice`, { email: v.email, send: v.send, month: u.month }) });
+    if (r) { toast(`Invoice created: ${r.total}`); loadUsage(u.month); }
+  }; });
 }

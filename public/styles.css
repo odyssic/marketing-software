@@ -2156,3 +2156,10 @@ span.tp-photo { display: grid; place-items: center; }
 .ai-bar { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; padding: 8px 14px; background: #f5f3ff; color: #4c1d95; font-size: .88rem; border-bottom: 1px solid #e9e5ff; }
 .ai-bar.paused { background: #fffbeb; color: #78350f; border-bottom-color: #fde68a; } .ai-bar > svg { flex: none; width: 16px; height: 16px; } .ai-bar span { flex: 1; min-width: 12em; }
 .ai-needs { font-size: .7rem; padding: 1px 7px; vertical-align: middle; }
+
+.viewas-bar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; background: #1e293b; color: #fff; border-radius: 12px; padding: 10px 14px; margin-bottom: 14px; font-size: .9rem; }
+.viewas-bar span { flex: 1; min-width: 14em; } .viewas-bar svg { flex: none; width: 16px; height: 16px; }
+/* In client view the agency's own tools are out of sight. */
+body.viewas .acct-wrap, body.viewas [data-plan], body.viewas [data-agency], body.viewas [data-subs], body.viewas [data-snapshots], body.viewas [data-usage], body.viewas [data-team] .btn.primary { display: none !important; }
+.li.snap { align-items: flex-start; } .li.snap select { max-width: 160px; }
+table.usage { width: 100%; font-size: .88rem; } table.usage th, table.usage td { padding: 6px 4px; text-align: left; white-space: nowrap; } table.usage td:first-child { white-space: normal; }
