@@ -13,7 +13,7 @@ function renderLanding(status) {
   $$('.boot', app).forEach((x) => x.remove());
   const plan = status.plan || {};
   const fmt = (c) => new Intl.NumberFormat('en-US', { style: 'currency', currency: (plan.currency || 'usd').toUpperCase(), minimumFractionDigits: c % 100 ? 2 : 0 }).format(c / 100);
-  const main = plan.priceCents || 2900, extra = plan.extraCents ?? 1900;
+  const main = plan.priceCents || 4900, extra = plan.extraCents ?? 1900;
   $$('[data-price-main]').forEach((x) => { x.textContent = fmt(main); });
   $$('[data-price-extra]').forEach((x) => { x.textContent = fmt(extra); });
   $$('[data-price-three]').forEach((x) => { x.textContent = fmt(main + 2 * extra); });

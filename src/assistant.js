@@ -15,9 +15,10 @@ const costCents = (u = {}) => {
 };
 // What each plan includes (the business's plan with its agency, or with Rilly).
 const TIERS = {
-  starter: { label: 'Starter', ai: false, aiCapCents: 0 },
-  with: { label: 'Done with you', ai: true, aiCapCents: 2000 },
-  for: { label: 'Done for you', ai: true, aiCapCents: 6000 },
+  // Every Rilly plan includes the assistant with $10 of AI a month per business. Larger allowances are set by hand.
+  starter: { label: 'Included', ai: true, aiCapCents: 1000 },
+  with: { label: 'Larger allowance', ai: true, aiCapCents: 2000 },
+  for: { label: 'Largest allowance', ai: true, aiCapCents: 6000 },
 };
 const tierOf = (account) => TIERS[account?.plan_tier] || TIERS.starter;
 const GOALS = { book: 'get them booked into a call or appointment', buy: 'help them choose and buy the right product', answer: 'answer their questions well and collect their details' };
@@ -80,7 +81,7 @@ function createAssistant({ getDb, HttpError, id, messaging, bookings, formatMone
 
   const monthStart = (now = new Date()) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString();
   const spent = async (accountId, now = new Date()) => Math.round(Number((await db().get('SELECT COALESCE(SUM(cost_cents), 0) AS c FROM ai_runs WHERE account_id = ? AND created_at >= ?', accountId, monthStart(now))).c) * 100) / 100;
-  const capOf = (account) => { const s = settingsOf(account); return s.cap === null || s.cap === undefined ? tierOf(account).aiCapCents : Number(s.cap); };
+  const capOf = (account) => { const s = settingsOf(account), most = tierOf(account).aiCapCents; return s.cap === null || s.cap === undefined ? most : Math.min(most, Number(s.cap)); };
 
   // Is the assistant allowed to answer this person on this channel right now? Returns a reason when not.
   async function blocked(account, contact, channel, { now = new Date() } = {}) {
@@ -97,7 +98,7 @@ function createAssistant({ getDb, HttpError, id, messaging, bookings, formatMone
     const today = await db().get('SELECT COUNT(*)::int AS n FROM ai_runs WHERE contact_id = ? AND created_at > ?', contact.id, new Date(now - DAY).toISOString());
     if (today.n >= 20) return 'daily limit for one person';
     const cap = capOf(account);
-    if (cap && await spent(account.id, now) >= cap) return 'monthly AI limit reached';
+    if (await spent(account.id, now) >= cap) return 'monthly AI limit reached';
     return '';
   }
 
@@ -268,7 +269,7 @@ TODAY: ${new Date().toISOString().slice(0, 10)}`;
     if (b.sign !== undefined) s.sign = Boolean(b.sign);
     if (b.cap !== undefined) {
       if (b.cap === null || b.cap === '') s.cap = null;
-      else { const c = Math.round(Number(b.cap) * 100); if (!Number.isFinite(c) || c < 0 || c > 1000000) throw new HttpError(400, 'Enter a monthly limit between $0 and $10,000'); s.cap = c; }
+      else { const c = Math.round(Number(b.cap) * 100); if (!Number.isFinite(c) || c < 0 || c > 1000000) throw new HttpError(400, 'Enter a monthly limit of $0 or more'); s.cap = c; }
     }
     return s;
   };
@@ -282,35 +283,33 @@ TODAY: ${new Date().toISOString().slice(0, 10)}`;
     api.put('/assistant', async (req, res) => {
       const a = await db().get('SELECT * FROM accounts WHERE id = ?', req.accountId);
       const s = cleanSettings(req.body || {}, settingsOf(a));
-      if (s.on && !tierOf(a).ai) throw new HttpError(403, 'The AI assistant is part of the Done with you and Done for you plans');
+      if (s.on && !tierOf(a).ai) throw new HttpError(403, 'The AI assistant isn’t included for this business');
       await db().run('UPDATE accounts SET ai_settings = ? WHERE id = ?', JSON.stringify(s), a.id);
       res.json({ settings: s });
     });
     // Try it: what the assistant would say to a message, without sending anything.
     api.post('/assistant/try', async (req, res) => {
       const a = await db().get('SELECT * FROM accounts WHERE id = ?', req.accountId);
-      if (!tierOf(a).ai) throw new HttpError(403, 'The AI assistant is part of the Done with you and Done for you plans');
+      if (!tierOf(a).ai) throw new HttpError(403, 'The AI assistant isn’t included for this business');
       if (!(ai.isLive() || brain)) throw new HttpError(400, 'AI isn’t set up yet');
       const msg = String(req.body?.message || '').trim().slice(0, 1000);
       if (!msg) throw new HttpError(400, 'Type what a lead might say');
       const channel = ['sms', 'email', 'form'].includes(req.body?.channel) ? req.body.channel : 'sms';
       const cap = capOf(a);
-      if (cap && await spent(a.id) >= cap) throw new HttpError(402, 'This month’s AI limit is reached');
+      if (await spent(a.id) >= cap) throw new HttpError(402, 'This month’s AI limit is reached');
       const { slots } = settingsOf(a).goal === 'book' && bookings?.openSlots ? await bookings.openSlots(a.id, 6).catch(() => ({ slots: [] })) : { slots: [] };
       const d = await think({ account: a, contact: { first_name: 'Sam', phone: '+15550100', email: '' }, channel, history: [{ direction: 'in', channel, body: msg, ai: 0, created_at: new Date() }], slots });
       await db().run("INSERT INTO ai_runs (account_id, contact_id, channel, action, reply_seconds, cost_cents, booked, sent) VALUES (?, NULL, ?, 'preview', 0, ?, 0, 0)", a.id, channel, d.cents || 0);
       res.json({ reply: d.reply, action: d.action, handoff_reason: d.handoff_reason, temperature: d.temperature, slot: d.slot && slots[Number(String(d.slot).replace(/\D/g, '')) - 1]?.label || '', cost_cents: d.cents || 0, seconds: Math.round((d.ms || 0) / 100) / 10 });
     });
-    // The business's plan (what's switched on). Without Rilly billing, for a comped owner, or for a client's
-    // business an agency runs (any business after the owner's first), the owner picks; otherwise billing decides.
+    // The AI allowance for this business.
     api.put('/account/plan-tier', async (req, res) => {
       const tier = String(req.body?.tier || '');
-      if (!TIERS[tier]) throw new HttpError(400, 'Pick Starter, Done with you or Done for you');
+      if (!TIERS[tier]) throw new HttpError(400, 'Unknown AI allowance');
       const role = await db().get('SELECT role FROM memberships WHERE user_id = ? AND account_id = ?', req.user.id, req.accountId);
       if (role?.role !== 'owner') throw new HttpError(403, 'Only the business owner can change the plan');
-      const first = await db().get("SELECT MIN(account_id) AS id FROM memberships WHERE user_id = ? AND role = 'owner'", req.user.id);
-      const free = !require('./billing').enabled() || req.user.plan_status === 'comped' || Number(first?.id) !== Number(req.accountId);
-      if (!free) throw new HttpError(402, 'Change your Rilly plan in Settings → Plan');
+      // Larger AI allowances aren't sold: only without Rilly billing (self-hosted, tests) or for a comped owner.
+      if (require('./billing').enabled() && req.user.plan_status !== 'comped') throw new HttpError(403, 'Every plan includes the same AI allowance');
       await db().run('UPDATE accounts SET plan_tier = ? WHERE id = ?', tier, req.accountId);
       res.json({ tier, ...TIERS[tier] });
     });

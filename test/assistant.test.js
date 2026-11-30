@@ -56,13 +56,14 @@ test('what a reply costs (Opus 5.5 prices) and what a page says', () => {
 
 test('off by plan, then on: a form inquiry gets an answer in seconds, marked as the assistant’s, from what Rilly knows', async () => {
   const { c, ask } = await shop('as-1@example.com');
-  assert.equal((await c('PUT', '/api/assistant', { on: true })).status, 403, 'not in the Starter plan');
-  assert.equal((await c('PUT', '/api/account/plan-tier', { tier: 'with' })).status, 200);
   const s = (await c('PUT', '/api/assistant', { on: true, notes: 'Classes are Tuesdays at 6pm.' })).body.settings;
   assert.equal(s.on, true); assert.deepEqual(s.channels, ['sms', 'email', 'form']);
   const k = (await c('GET', '/api/assistant')).body;
   assert.match(k.knowledge, /Starter kit: \$49/); assert.match(k.knowledge, /gift cards/); assert.match(k.knowledge, /Tuesdays at 6pm/); assert.match(k.knowledge, /BOOKINGS: Free consultation/);
-  assert.equal(k.cap_cents, 2000, 'Done with you: $20 a month of AI');
+  assert.equal(k.cap_cents, 1000, 'every plan includes $10 a month of AI');
+  assert.equal((await c('PUT', '/api/assistant', { cap: 500 })).status, 200);
+  assert.equal((await c('GET', '/api/assistant')).body.cap_cents, 1000, 'the limit can be lowered, never raised past the allowance');
+  await c('PUT', '/api/assistant', { cap: null });
   await ask('lead1@example.com', 'How much does the starter kit cost?');
   const conv = await wait(async () => { const inbox = (await c('GET', '/api/inbox')).body.conversations; return inbox.find((x) => x.email === 'lead1@example.com' && x.direction === 'out') || null; });
   assert.ok(conv, 'answered'); assert.equal(conv.ai, 1);
@@ -100,7 +101,6 @@ test('a lead who says yes to a time is booked; a refund request is handed to a p
 
 test('the monthly AI limit stops answers; a preview never sends', async () => {
   const { c, ask } = await shop('as-3@example.com');
-  await c('PUT', '/api/account/plan-tier', { tier: 'with' });
   await c('PUT', '/api/assistant', { on: true, cap: 0.01 });
   const t = (await c('POST', '/api/assistant/try', { message: 'How much does it cost?', channel: 'sms' })).body;
   assert.match(t.reply, /\$49/);

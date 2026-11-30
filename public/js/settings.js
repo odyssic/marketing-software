@@ -520,13 +520,7 @@ async function loadAssistant() {
   let a;
   try { a = await api('GET', '/api/assistant'); } catch { card.hidden = true; return; }
   const s = a.settings, money = (c) => `$${(c / 100).toFixed(2)}`;
-  const tierPick = `<div class="ai-tier"><span class="small">Plan for this business: <b>${esc(a.tier.label)}</b></span>
-    <select data-aitier aria-label="Plan">${[['starter', 'Starter · no AI'], ['with', 'Done with you · AI up to $20/mo'], ['for', 'Done for you · AI up to $60/mo']].map(([k, l]) => `<option value="${k}" ${a.tier.key === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>`;
-  if (!a.tier.ai) {
-    card.innerHTML = `<h2>AI assistant</h2><p class="small">Answers new leads by text, email and form within seconds, books them into your calendar, and hands them to you when they’re ready to buy or need a person.</p>
-      <p class="muted small">It’s part of the Done with you and Done for you plans.</p>${tierPick}`;
-    bindTier(); return;
-  }
+  if (!a.tier.ai) { card.innerHTML = '<h2>AI assistant</h2><p class="muted small">The AI assistant isn’t included for this business.</p>'; return; }
   const pct = a.cap_cents ? Math.min(100, Math.round((a.spent_cents * 100) / a.cap_cents)) : 0;
   card.innerHTML = `<h2>AI assistant</h2>
     <label class="switch-row"><input type="checkbox" data-aion ${s.on ? 'checked' : ''}><span><b>${s.on ? 'On: answering new leads' : 'Off'}</b><br><span class="muted small">Replies within seconds, offers real times from your calendar and books them. Every message it sends is marked in the Inbox.</span></span></label>
@@ -546,12 +540,10 @@ async function loadAssistant() {
       <div data-aitryout></div></div>
     <div class="sms-spend"><div class="row" style="justify-content:space-between;align-items:baseline"><b>AI this month</b><span class="small">${money(a.spent_cents)}${a.cap_cents ? ` of ${money(a.cap_cents)} limit` : ' · no limit'}</span></div>
       ${a.cap_cents ? `<div class="ob-track"><i style="width:${pct}%;background:${pct >= 80 ? '#d97706' : 'var(--brand)'}"></i></div>` : ''}
-      <label class="f" style="margin-top:8px">Monthly limit <span class="hint">it stops answering at the limit and new leads come to you as before; we email you at 80%</span>
-        <span class="row" style="gap:6px;flex-wrap:nowrap"><span>$</span><input type="number" min="0" step="1" data-aicap value="${(a.cap_cents / 100).toFixed(0)}" style="max-width:120px"></span></label>
+      <label class="f" style="margin-top:8px">Monthly limit <span class="hint">your plan includes ${money(a.tier.aiCapCents)} of AI a month (about ${Math.round(a.tier.aiCapCents / 2)} replies). Set a lower limit if you like; at the limit it stops and new leads come to you as before. We email you at 80%</span>
+        <span class="row" style="gap:6px;flex-wrap:nowrap"><span>$</span><input type="number" min="0" max="${a.tier.aiCapCents / 100}" step="1" data-aicap value="${(a.cap_cents / 100).toFixed(0)}" style="max-width:120px"></span></label>
       <p class="hint">A typical reply costs about 1 to 3 cents.</p></div>
-    ${tierPick}
     <div class="err"></div><button type="button" class="btn primary" data-aisave>Save assistant</button>`;
-  bindTier();
   $('[data-aisave]', card).onclick = async () => {
     try {
       await api('PUT', '/api/assistant', { on: $('[data-aion]', card).checked, channels: $$('[data-aich]', card).filter((x) => x.checked).map((x) => x.dataset.aich), goal: $('[data-aigoal]', card).value,
@@ -569,10 +561,6 @@ async function loadAssistant() {
     } catch (err) { out.innerHTML = `<p class="warn-text small">${esc(err.message)}</p>`; }
     e.target.disabled = false;
   };
-  function bindTier() {
-    const t = $('[data-aitier]', card); if (!t) return;
-    t.onchange = async () => { try { await api('PUT', '/api/account/plan-tier', { tier: t.value }); toast('Plan updated'); loadAssistant(); } catch (e) { toast(e.message, true); loadAssistant(); } };
-  }
 }
 
 // Snapshots: save a whole business setup once, lay it into a new client's business in one go.

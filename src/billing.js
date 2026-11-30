@@ -7,14 +7,14 @@
 //   RILLY_STRIPE_KEY            Rilly's own Stripe secret key
 //   RILLY_STRIPE_WEBHOOK_SECRET signing secret of the /stripe/rilly webhook (optional; the
 //                               return from checkout also confirms)
-//   RILLY_PRICE_CENTS           monthly price in cents (default 2900 = $29), includes one business
+//   RILLY_PRICE_CENTS           monthly price in cents (default 4900 = $49), includes one business
 //   RILLY_EXTRA_CENTS           monthly price of each extra business (default 1900 = $19)
 //   RILLY_TRIAL_DAYS            free trial length (default 14)
 const stripe = require('./stripe');
 
 const cfg = () => ({
   key: process.env.RILLY_STRIPE_KEY || '',
-  priceCents: Math.max(50, Number(process.env.RILLY_PRICE_CENTS) || 2900),
+  priceCents: Math.max(50, Number(process.env.RILLY_PRICE_CENTS) || 4900),
   extraCents: Math.max(0, Number(process.env.RILLY_EXTRA_CENTS ?? 1900) || 0),
   trialDays: Math.max(0, Number(process.env.RILLY_TRIAL_DAYS ?? 14) || 0),
   currency: (process.env.RILLY_CURRENCY || 'usd').toLowerCase(),

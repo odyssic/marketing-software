@@ -1299,7 +1299,7 @@ html:not(.returning) #app > .boot { display: none; }
 .land-agency h2 { color: #fff; font-size: clamp(1.6rem, 3vw, 2.2rem); margin: 0 0 10px; }
 .land-agency .land-kicker { color: #7fd1c7; }
 .land-agency .land-lead { color: #b9cbc8; }
-.land-agency .land-grid { grid-template-columns: repeat(4, 1fr); }
+.land-agency .land-grid { grid-template-columns: repeat(3, 1fr); }
 .land-agency .land-feat { background: rgba(255, 255, 255, .05); border-color: rgba(255, 255, 255, .12); }
 .land-agency .land-feat h3 { color: #fff; margin-top: 0; }
 .land-agency .land-feat p { color: #b9cbc8; }
@@ -2163,3 +2163,17 @@ span.tp-photo { display: grid; place-items: center; }
 body.viewas .acct-wrap, body.viewas [data-plan], body.viewas [data-agency], body.viewas [data-subs], body.viewas [data-snapshots], body.viewas [data-usage], body.viewas [data-team] .btn.primary { display: none !important; }
 .li.snap { align-items: flex-start; } .li.snap select { max-width: 160px; }
 table.usage { width: 100%; font-size: .88rem; } table.usage th, table.usage td { padding: 6px 4px; text-align: left; white-space: nowrap; } table.usage td:first-child { white-space: normal; }
+/* Sales page: the AI assistant's example conversation. */
+.land-shot.ai-demo { box-shadow: none; overflow: visible; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.aid-phone { width: min(100%, 360px); background: #fff; border: 1px solid #dfe6e4; border-radius: 28px; padding: 22px 16px 18px; box-shadow: 0 24px 60px rgba(20, 40, 43, .16); display: flex; flex-direction: column; gap: 10px; font-size: .92rem; line-height: 1.4; }
+.land-feature .aid-phone p { margin: 0; font-size: .92rem; line-height: 1.4; color: #1d2a2c; }
+.land-feature .aid-phone .aid-out { color: #fff; }
+.land-feature .aid-phone .aid-time { font-size: .75rem; color: #6b7b7a; }
+.land-feature .aid-phone .aid-note { font-size: .78rem; color: #1f6a5e; }
+.aid-time { text-align: center; font-size: .75rem; color: #6b7b7a; }
+.aid-in, .aid-out { max-width: 85%; padding: 9px 12px; border-radius: 16px; }
+.aid-in { align-self: flex-start; background: #eef2f1; border-bottom-left-radius: 5px; }
+.aid-out { align-self: flex-end; background: var(--brand, #1f7a6c); color: #fff; border-bottom-right-radius: 5px; }
+.aid-out small { display: block; margin-top: 4px; font-size: .7rem; opacity: .8; }
+.aid-tag { display: inline-block; font-size: .62rem; font-weight: 700; letter-spacing: .04em; background: rgba(255, 255, 255, .22); border-radius: 4px; padding: 1px 5px; margin-right: 6px; vertical-align: 1px; }
+.aid-note { align-self: center; font-size: .75rem; color: #1f6a5e; background: #e6f4f1; border-radius: 999px; padding: 4px 10px; }

@@ -14,7 +14,7 @@ before(async () => {
       res.setHeader('content-type', 'application/json');
       if (req.method === 'POST' && req.url === '/v1/checkout/sessions') {
         assert.match(decodeURIComponent(body), /mode=subscription/);
-        assert.match(decodeURIComponent(body), /unit_amount\]=2900/);
+        assert.match(decodeURIComponent(body), /unit_amount\]=4900/);
         return res.end(JSON.stringify({ id: 'cs_1', url: 'https://checkout.stripe.test/cs_1' }));
       }
       if (req.url.startsWith('/v1/checkout/sessions/cs_1')) return res.end(JSON.stringify({ id: 'cs_1', status: 'complete', client_reference_id: String(uid), customer: 'cus_1', subscription: 'sub_1' }));
