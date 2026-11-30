@@ -1811,6 +1811,8 @@ function createApp({ dbPath, assistantBrain = null } = {}) {
   const isOwner = async (userId, accountId) => Boolean(await db.get("SELECT 1 FROM memberships WHERE user_id = ? AND account_id = ? AND role = 'owner'", userId, accountId));
   require('./snapshots').registerSnapshots(api, { getDb: () => db, HttpError, id, uniqueFunnelSlug, mine: isOwner });
   require('./rebill').registerRebill(api, { getDb: () => db, HttpError, id, invoices, formatMoney });
+  // The template pack: ten finished business kits for paying customers.
+  require('./kits').registerKits(api, { getDb: () => db, HttpError, createFunnel, upsertContact, logEvent, billing: require('./billing') });
   calsync.register(app, api);
   integrations.register(app, api); // also mounts the public API at /api/v1 (before /api below)
   api.use((req, res) => res.status(404).json({ error: 'Not found' }));

@@ -26,6 +26,7 @@ async function route() {
     if (section === 'report') return viewBizReport();
     if (section === 'inbox') return viewInbox(id);
     if (section === 'flows' && id === 'followup') return viewFollowupFlow(path.split('/')[2]);
+    if (section === 'kits') return viewKits();
     if (section === 'flows') return viewFlows();
     if (section === 'blog') return id ? viewBlogPost(id) : viewBlog();
     // Older addresses still work: lists open the matching Flows tab.

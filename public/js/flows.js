@@ -53,7 +53,7 @@ async function viewFlows() {
 
   shell('flows', `
     <div class="head"><div><h1>Flows</h1><div class="muted">Everything that brings people in and follows up with them: your pages, the emails between them, and follow-ups that start on their own.</div></div>
-      ${!groupsAll.length && !wfs.filter((w) => !w.funnel_id).length ? '' : `<button class="btn primary" data-newflow>${icon('plus')} New</button>`}</div>
+      <div class="row"><a class="btn" href="#/kits">${icon('sparkle')} Business kits</a>${!groupsAll.length && !wfs.filter((w) => !w.funnel_id).length ? '' : `<button class="btn primary" data-newflow>${icon('plus')} New</button>`}</div></div>
     ${(() => {
       // Where you left off: the page you were last editing, while its flow is still a draft.
       let last = null; try { last = JSON.parse(localStorage.getItem('rillyLastEdit') || 'null'); } catch { /* ignore */ }
