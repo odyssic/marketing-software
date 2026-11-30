@@ -278,11 +278,16 @@ test('monthly "Partners to pay" summary goes to the owner once a month', async (
   await c('PUT', '/api/partners/program', { commission_type: 'percent', commission: 10, hold_days: 0, min_payout: 1 });
   const { body: { id } } = await c('POST', '/api/partners', { name: 'Max', email: 'max@example.com' });
   await clickAndBuy((await partnerOf(c, id)).link, { email: 'buyer9@example.com' });
+  const count = async () => (await c('GET', '/api/outbox')).body.filter((m) => /^Partners to pay/.test(m.subject)).length;
   await jobs(c, 1);
   await jobs(c, 40);
+  const after40 = await count();
   await jobs(c, 41);
+  // Two runs on consecutive days in the same month send one summary, not two. (Which months get one
+  // depends on today's date: run on the last day of a month, "tomorrow" is already a new month.)
+  assert.ok(after40 >= 1);
+  assert.equal(await count(), after40, 'not twice in the same month');
   const sums = (await c('GET', '/api/outbox')).body.filter((m) => /^Partners to pay/.test(m.subject));
-  assert.equal(sums.length, 1);
   assert.match(sums[0].subject, /\$4\.90 to 1 person/);
   assert.match(sums[0].body, /Max: \$4\.90/);
 });

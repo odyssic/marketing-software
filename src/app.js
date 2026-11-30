@@ -4,6 +4,7 @@ const path = require('node:path');
 const { openDb, appSecret, defaultDir } = require('./db');
 const auth = require('./auth');
 const { renderPage, esc, formatMoney } = require('./render');
+const { createAssistant } = require('./assistant');
 const { registerTrust } = require('./trust');
 const { offerState, CLAIMED_SQL } = require('./offer');
 const { TEMPLATES } = require('./templates');
@@ -72,7 +73,7 @@ class HttpError extends Error {
 
 // dbPath: ':memory:' for a throwaway in-process database (tests), a directory
 // for a local PGlite database, or omitted to use DATABASE_URL when set.
-function createApp({ dbPath } = {}) {
+function createApp({ dbPath, assistantBrain = null } = {}) {
   let db, secret, ready, moves;
   const dbOptions = dbPath === ':memory:' ? {} : dbPath ? { dir: dbPath }
     : process.env.DATABASE_URL ? { url: process.env.DATABASE_URL } : { dir: defaultDir() };
@@ -1752,6 +1753,16 @@ function createApp({ dbPath } = {}) {
   const bookings = registerBookings(app, api, { getDb: () => db, HttpError, id, upsertContact, logEvent, messaging, mailer, publicBase,
     ownerViewing: (...a) => ownerViewing(...a), findPublicStep: (...a) => findPublicStep(...a), attachSource: (...a) => attachSource(...a),
     calsync, stripe, orderToken: (...a) => orderToken(...a), checkout, invoices, fulfilOrder: (...a) => fulfilOrder(...a) });
+  // The AI assistant: answers leads by text, email and form, books times, hands over to a person.
+  // On Netlify, answers run in a background function so the webhook returns at once; locally, in-process.
+  const onNetlify = Boolean(process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.NETLIFY) && !process.env.RILLY_IN_BACKGROUND;
+  const assistant = createAssistant({ getDb: () => db, HttpError, id, messaging, bookings, formatMoney, publicBase, ai: require('./ai'), brain: assistantBrain,
+    kick: onNetlify ? () => fetch(`${(process.env.URL || publicBase()).replace(/\/$/, '')}/.netlify/functions/assistant-background`, { method: 'POST', signal: AbortSignal.timeout(4000) }).catch((e) => console.error('assistant kick:', e.message)) : null });
+  messaging.onLead = assistant.onLead;
+  messaging.reachOut = assistant.reachOut;
+  app.assistant = assistant;
+  app.runAssistant = () => assistant.runQueue();
+  assistant.routes(api);
   calsync.register(app, api);
   integrations.register(app, api); // also mounts the public API at /api/v1 (before /api below)
   api.use((req, res) => res.status(404).json({ error: 'Not found' }));
@@ -2277,7 +2288,7 @@ ${order.status === 'paid' ? '<p>This order is already paid.</p>' : `<label>Name<
     await init();
     trust.markJobs();
     const bill = require('./billing').planOf({ plan_status: 'trialing', created_at: now });
-    return { ...(await trust.watchAll(now)), ...(await trust.trialReminders(now, { enabled: bill.enabled, trialDays: bill.trialDays, price: formatMoney(bill.priceCents, bill.currency) })), ...(await bookings.expireHolds(now)), ...(await workflows.processDue({ now })), ...(await digest.sendDue(now)), ...(await bookings.sendReminders(now)), ...(await checkout.recoverCheckouts(now)), ...(await askForReviews(now)), ...(await sendScheduled(now)), ...(await invoices.remindOverdue(now)), ...(await onboarding.sendDue(now)), ...(await reports.sendDue(now)), ...(await integrations.processDue(now)), ...(await courses.sendUnlocks(now)), ...(await community.runJobs(now)), ...(await calsync.syncDue(now)), ...(await affiliates.processDue(now)) };
+    return { ...(await assistant.runQueue(now)), ...(await trust.watchAll(now)), ...(await trust.trialReminders(now, { enabled: bill.enabled, trialDays: bill.trialDays, price: formatMoney(bill.priceCents, bill.currency) })), ...(await bookings.expireHolds(now)), ...(await workflows.processDue({ now })), ...(await digest.sendDue(now)), ...(await bookings.sendReminders(now)), ...(await checkout.recoverCheckouts(now)), ...(await askForReviews(now)), ...(await sendScheduled(now)), ...(await invoices.remindOverdue(now)), ...(await onboarding.sendDue(now)), ...(await reports.sendDue(now)), ...(await integrations.processDue(now)), ...(await courses.sendUnlocks(now)), ...(await community.runJobs(now)), ...(await calsync.syncDue(now)), ...(await affiliates.processDue(now)) };
   };
   app.getDb = () => db; // for tests (seeding history)
   app.messaging = messaging; // for tests (signing tracking links)

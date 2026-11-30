@@ -417,7 +417,7 @@ async function viewFunnel(id) {
       }
     }
   };
-  const STEP_UI_LABEL = { wait: 'Wait', tag: 'Tag', subscribe: 'Subscribe', notify: 'Notify me', deal: 'Create deal', condition: 'Another split' };
+  const STEP_UI_LABEL = { ai: 'AI handles the reply', wait: 'Wait', tag: 'Tag', subscribe: 'Subscribe', notify: 'Notify me', deal: 'Create deal', condition: 'Another split' };
 
   // The + on a link: an email or text in this page's follow-up (made if there isn't one), or a page in between.
   async function addHere(stepId, between) {

@@ -8,13 +8,14 @@ const STEP_UI = {
   wait: { icon: icon('clock'), label: 'Wait', color: '#475569', hint: 'Pause for days or hours' },
   email: { icon: icon('mail'), label: 'Send email', color: '#475569', hint: 'An email in the sequence' },
   sms: { icon: icon('chat'), label: 'Send text', color: '#475569', hint: 'A text, to people who said yes to texts' },
+  ai: { icon: icon('sparkle'), label: 'Let AI handle the reply', color: '#6d28d9', hint: 'The assistant starts the conversation and answers replies' },
   condition: { icon: icon('branch'), label: 'Yes / no split', color: '#475569', hint: 'Branch on what they did' },
   tag: { icon: icon('tag'), label: 'Tag', color: '#475569', hint: 'Add or remove tags' },
   subscribe: { icon: icon('inbox'), label: 'Subscribe', color: '#475569', hint: 'Add to a newsletter' },
   notify: { icon: icon('bell'), label: 'Notify me', color: '#475569', hint: 'Email you to follow up personally' },
   deal: { icon: icon('briefcase'), label: 'Create deal', color: '#475569', hint: 'Add to a pipeline' },
 };
-const PALETTE = ['email', 'sms', 'wait', 'condition', 'tag', 'subscribe', 'notify', 'deal'];
+const PALETTE = ['email', 'sms', 'ai', 'wait', 'condition', 'tag', 'subscribe', 'notify', 'deal'];
 const TRIGGER_UI = {
   signup: 'Signs up (any form or page)', purchase: 'Buys something', tag_added: 'Gets a tag', subscribe: 'Subscribes to a newsletter',
   inquiry: 'Sends an inquiry', booking: 'Books a call', silent: 'Goes quiet (no activity for a while)',
@@ -149,6 +150,7 @@ function stepSummary(key) {
     case 'wait': return `Wait ${c.days ? `${c.days} day${c.days === 1 ? '' : 's'}` : ''}${c.days && c.hours ? ' ' : ''}${c.hours ? `${c.hours} hour${c.hours === 1 ? '' : 's'}` : ''}${!c.days && !c.hours ? '0 days' : ''}`;
     case 'email': return `${prettyMerge(c.subject) || 'No subject yet'}${c.sendIf ? ` (${SEND_IF_WORDS[c.sendIf] || 'only sometimes'})` : ''}`;
     case 'sms': return prettyMerge(c.body) || 'No message yet';
+    case 'ai': return `AI assistant: ${c.goal || 'starts the conversation and answers replies'}`;
     case 'condition': return `${CONDITION_UI[c.check] || ''}${c.value ? ` “${c.value}”` : ''}`;
     case 'tag': return [c.add && `Add ${c.add}`, c.remove && `Remove ${c.remove}`].filter(Boolean).join(' · ') || 'Pick tags';
     case 'subscribe': return `Subscribe to ${c.product || 'Newsletter'}`;
@@ -383,6 +385,11 @@ function renderInspector() {
       break;
     case 'subscribe':
       body = field('Newsletter', `<input data-c="product" value="${esc(c.product)}">`);
+      break;
+    case 'ai':
+      body = field('What should it do?', `<textarea data-c="goal" rows="3" placeholder="e.g. Ask what they’re hoping to make, and offer a free 15-minute call">${esc(c.goal)}</textarea>`)
+        + field('Reach them by', `<select data-c="channel">${[['auto', 'Text if they said yes to texts, otherwise email'], ['sms', 'Text'], ['email', 'Email']].map(([k, l]) => `<option value="${k}" ${(c.channel || 'auto') === k ? 'selected' : ''}>${l}</option>`).join('')}</select>`)
+        + `<p class="hint">The assistant writes the first message from what it knows about your business, then answers their replies, offers times and books them. It hands over to you when they’re ready to buy, unsure or upset. Needs the AI assistant switched on in Settings.</p>`;
       break;
     case 'notify':
       body = `<p class="notify-to">${icon('mail')} Sends an email to <b>${esc(wf.w?.notifyTo || 'you')}</b> <a href="#/settings" class="small">change</a></p>

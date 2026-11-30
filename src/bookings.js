@@ -398,7 +398,31 @@ function registerBookings(app, api, { getDb, HttpError, id, upsertContact, logEv
   });
 
   const noop = async () => ({});
-  return { sendReminders, slotsFor, settingsOf, expireHolds: paid ? paid.expireHolds : noop, onOrderPaid: paid ? paid.onOrderPaid : noop, returnUrl: paid ? paid.returnUrl : async () => null };
+  // For the AI assistant: the next open times, and booking one for a lead who said yes in a text or email.
+  async function openSlots(accountId, limit = 8) {
+    const account = await db().get('SELECT * FROM accounts WHERE id = ?', accountId);
+    const s = settingsOf(account);
+    if (!s.configured) return { slots: [], s };
+    if (calsync) await calsync.refreshIfStale(account.id).catch(() => {});
+    return { slots: slotsFor(s, await confirmed(account.id)).slice(0, limit).map((x) => ({ ...x, label: when(x.start, s.tz) })), s };
+  }
+  async function bookForLead({ accountId, contact, start, note = '' }) {
+    const account = await db().get('SELECT * FROM accounts WHERE id = ?', accountId);
+    const s = settingsOf(account);
+    const slot = slotsFor(s, await confirmed(account.id)).find((x) => x.start === new Date(start).toISOString());
+    if (!slot) return null; // taken in the meantime
+    const name = [contact.first_name, contact.last_name].filter(Boolean).join(' ') || contact.phone || contact.email || 'Guest';
+    let booking;
+    try {
+      booking = await db().get(`INSERT INTO bookings (account_id, contact_id, starts_at, ends_at, name, email, phone, note, token)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`, account.id, contact.id, slot.start, slot.end, name.slice(0, 120), contact.email || '', contact.phone || '', String(note).slice(0, 2000), crypto.randomBytes(18).toString('base64url'));
+    } catch (e) { if (String(e.code) === '23505' || /unique/i.test(e.message)) return null; throw e; }
+    await logEvent(db(), account.id, { person_id: contact.id, type: 'booking', source: 'assistant', meta: { starts_at: slot.start, note: 'Booked by the AI assistant' } });
+    if (booking.email) await sendConfirmation(account, booking, s).catch((e) => console.error('booking email:', e.message));
+    else await messaging.sendToOwner({ account, subject: `New booking: ${name}, ${when(slot.start, s.tz)}`, body: `${name}${contact.phone ? ` (${contact.phone})` : ''} booked ${s.title} by text with your assistant.\n${when(slot.start, s.tz)}\n\nCalendar: ${publicBase()}/#/calendar` }).catch(() => {});
+    return { ...booking, label: when(slot.start, s.tz), manage: `${publicBase()}/b/${booking.token}` };
+  }
+  return { openSlots, bookForLead, sendReminders, slotsFor, settingsOf, expireHolds: paid ? paid.expireHolds : noop, onOrderPaid: paid ? paid.onOrderPaid : noop, returnUrl: paid ? paid.returnUrl : async () => null };
 }
 
 module.exports = { registerBookings, slotsFor, zonedToUtc, offsetMinutes, settingsOf, cleanSettings, ics, DEFAULTS };

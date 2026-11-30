@@ -8,7 +8,7 @@
 const FLOW_TABS = [['', 'All'], ['websites', 'Websites'], ['pageflows', 'Pages'], ['members', 'Courses'], ['followups', 'Follow-ups'], ['blog', 'Blog'], ['community', 'Community']];
 const FLOW_OPEN = { website: 'websites', members: 'members', funnel: 'funnels' };
 const STEP_WORD = { email: 'Email', sms: 'Text', wait: 'Wait', condition: 'Split', tag: 'Tag', notify: 'Notify me', subscribe: 'Subscribe', deal: 'Deal' };
-const STEP_ICON = { email: 'mail', sms: 'chat', wait: 'clock', condition: 'branch', tag: 'tag', notify: 'bell', subscribe: 'inbox', deal: 'briefcase' };
+const STEP_ICON = { ai: 'sparkle', email: 'mail', sms: 'chat', wait: 'clock', condition: 'branch', tag: 'tag', notify: 'bell', subscribe: 'inbox', deal: 'briefcase' };
 const flowText = (t) => previewMerge(t);
 
 function flowTabs(on) {
@@ -188,7 +188,7 @@ async function viewFollowupFlow(id) {
         for (let p = start, guard = 0; p && N[p] && guard < 40; guard++, p = N[p].next) {
           const b = N[p], bc = b.config || {};
           if (b.type === 'condition') { rows.push(`<div class="ffp-row"><span class="ffp-ico">${icon('branch')}</span><a class="ffp-t" href="#/workflows/${id}">Another split: open the advanced editor</a></div>`); break; }
-          const text = b.type === 'email' ? flowText(bc.subject) || 'Email' : b.type === 'sms' ? flowText(bc.body) || 'Text'
+          const text = b.type === 'ai' ? `AI: ${bc.goal || 'starts the conversation'}` : b.type === 'email' ? flowText(bc.subject) || 'Email' : b.type === 'sms' ? flowText(bc.body) || 'Text'
             : b.type === 'wait' ? `Wait ${bc.days || 0} day${bc.days === 1 ? '' : 's'}${bc.hours ? ` ${bc.hours}h` : ''}` : b.type === 'tag' ? `Tag: ${bc.add || bc.remove || ''}` : b.type === 'notify' ? `Notify me${bc.message ? `: ${flowText(bc.message)}` : ''}` : STEP_WORD[b.type] || b.type;
           const s = stat(p);
           rows.push(`<div class="ffp-row"><span class="ffp-ico">${icon(STEP_ICON[b.type] || 'bolt')}</span><span class="ffp-t">${esc(text)}${s && ['email', 'sms'].includes(b.type) ? ` <span class="muted">· ${s.sent || 0} sent</span>` : ''}</span>
@@ -203,6 +203,7 @@ async function viewFollowupFlow(id) {
         ${side(n.yes, true)}${side(n.no, false)}</div>`;
     }
     const body = n.type === 'email' ? `<div class="fc-subj">${esc(flowText(c.subject) || 'Untitled email')}</div><div class="fc-pre">${esc(flowText(c.body).split('\n').map((x) => x.trim()).filter((x) => x && !/^(hi|hello|hey|dear)\b.{0,30},?$/i.test(x))[0] || '')}</div>`
+      : n.type === 'ai' ? `<div class="fc-pre">${esc(c.goal || 'The AI assistant starts the conversation and answers replies')}</div>`
       : n.type === 'sms' ? `<div class="fc-pre">${esc(flowText(c.body))}</div>`
         : n.type === 'wait' ? `<div class="fc-subj">${c.days || 0} day${c.days === 1 ? '' : 's'}${c.hours ? ` ${c.hours}h` : ''}</div>`
           : `<div class="fc-pre">${esc(flowText(c.message || c.add || c.product || c.title || ''))}</div>`;
@@ -296,6 +297,7 @@ async function viewFollowupFlow(id) {
       ${onPath ? '' : `<label class="choice"><input type="radio" name="kind" value="split" hidden><span class="ci">${icon('branch')}</span><span><b>Yes / no split</b><small>e.g. if they clicked: send a text; if not: another email</small></span></label>`}
       <label class="choice"><input type="radio" name="kind" value="guide" hidden><span class="ci">${icon('download')}</span><span><b>Reminder if they haven’t opened the guide</b><small>Goes only to people who haven’t opened what their sign-up form sent</small></span></label>
       <label class="choice"><input type="radio" name="kind" value="tag" hidden><span class="ci">${icon('tag')}</span><span><b>Add a tag</b></span></label>
+      <label class="choice"><input type="radio" name="kind" value="ai" hidden><span class="ci">${icon('sparkle')}</span><span><b>Let AI handle the reply</b><small>The assistant starts the conversation, answers, books, and hands over to you</small></span></label>
       <label class="choice"><input type="radio" name="kind" value="notify" hidden><span class="ci">${icon('bell')}</span><span><b>Notify me</b><small>A reminder to follow up personally</small></span></label>
       <label class="choice"><input type="radio" name="kind" value="more" hidden><span class="ci">${icon('more')}</span><span><b>Something else</b><small>Deal, subscribe: in the advanced editor</small></span></label></div>`, { submit: 'Next' });
     if (!r) return;
@@ -320,6 +322,11 @@ async function viewFollowupFlow(id) {
     } else if (r.kind === 'tag') {
       const v = await modal('Add a tag', '<label class="f">Tag<input name="add" required placeholder="e.g. clicked-offer"></label>', { submit: 'Add' });
       if (!v) return; node = { type: 'tag', config: { add: v.add, remove: '' } };
+    } else if (r.kind === 'ai') {
+      const v = await modal('Let AI handle the reply', `<label class="f">What should it do? <span class="hint">in a sentence</span><textarea name="goal" rows="3" placeholder="e.g. Ask what they’re hoping to make, and offer a free 15-minute call"></textarea></label>
+        <label class="f">Reach them by<select name="channel"><option value="auto">Text if they said yes to texts, otherwise email</option><option value="sms">Text</option><option value="email">Email</option></select></label>
+        <p class="hint">It writes from what it knows about your business (Settings → AI assistant), answers replies and books times. It hands over to you when they’re ready to buy, unsure or upset.</p>`, { submit: 'Add' });
+      if (!v) return; node = { type: 'ai', config: { goal: v.goal, channel: v.channel } };
     } else if (r.kind === 'notify') {
       const v = await modal('Notify me', '<label class="f">Your note to yourself<textarea name="message" rows="3" placeholder="e.g. They clicked but didn’t buy: give them a call"></textarea></label>', { submit: 'Add' });
       if (!v) return; node = { type: 'notify', config: { message: v.message } };

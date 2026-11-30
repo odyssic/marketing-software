@@ -54,6 +54,10 @@ async function weekResults(db, accountId, now = new Date()) {
       : `Nobody new signed up, asked or subscribed this week (${plural(n0, 'person', 'people')} the week before). A post or an email to past customers usually helps.`);
   }
 
+  // What the AI assistant did (when it's on).
+  const assistantLine = await require('./assistant').assistantWeekLine(db, accountId, now).catch(() => null);
+  if (assistantLine) lines.push(assistantLine);
+
   // Money in.
   const sales = await db.get(`SELECT COALESCE(SUM(amount_cents) FILTER (WHERE paid_at >= ?), 0) AS s1, COUNT(*) FILTER (WHERE paid_at >= ?) AS k1,
       COALESCE(SUM(amount_cents) FILTER (WHERE paid_at < ?), 0) AS s0

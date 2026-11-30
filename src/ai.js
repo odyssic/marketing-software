@@ -184,4 +184,8 @@ async function helpAnswer({ question, page, guide }) {
     prompt: `They are on the screen: ${page || 'unknown'}\nQuestion: ${question}`, schema: HelpAnswer, effort: 'low' });
 }
 
-module.exports = { helpAnswer, isLive, structured, draftEmail, repurpose, describeFunnel, guessTemplate, extractLeads, plainLeads, voiceSystem, AIError, MODEL };
+// For features that call the API directly (the assistant reads token usage for costs).
+const apiClient = () => getClient();
+const jsonSchema = (schema) => zodOutputFormat(schema).schema;
+
+module.exports = { client: apiClient, jsonSchema, helpAnswer, isLive, structured, draftEmail, repurpose, describeFunnel, guessTemplate, extractLeads, plainLeads, voiceSystem, AIError, MODEL };

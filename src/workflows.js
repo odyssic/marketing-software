@@ -7,7 +7,7 @@
 const crypto = require('node:crypto');
 const { LEVER_KEYS } = require('./levers');
 
-const STEP_TYPES = ['wait', 'email', 'sms', 'condition', 'tag', 'subscribe', 'notify', 'deal'];
+const STEP_TYPES = ['wait', 'email', 'sms', 'ai', 'condition', 'tag', 'subscribe', 'notify', 'deal'];
 const TRIGGERS = {
   signup: 'Signs up (any form or page)',
   purchase: 'Buys something',
@@ -76,6 +76,7 @@ function cleanConfig(type, c) {
     case 'wait': return { days: int(c.days, 0, 3650, 1), hours: int(c.hours, 0, 23, 0) };
     case 'email': return { subject: str(c.subject, 300), body: str(c.body, 20000), ...(CONDITIONS[c.sendIf] ? { sendIf: c.sendIf } : {}) };
     case 'sms': return { body: str(c.body, 640) };
+    case 'ai': return { goal: str(c.goal, 600), channel: ['auto', 'sms', 'email'].includes(c.channel) ? c.channel : 'auto' };
     case 'condition': return { check: CONDITIONS[c.check] ? c.check : 'purchased', value: str(c.value, 60).trim().toLowerCase() };
     case 'tag': return { add: str(c.add, 300), remove: str(c.remove, 300) };
     case 'subscribe': return { product: str(c.product, 100).trim() || 'Newsletter' };
@@ -410,6 +411,12 @@ function createWorkflows({ getDb, HttpError, id, people, messaging, getAccount }
         if (r.status === 'quiet') return { stay: true, wake: r.until, outcome: 'waiting', detail: 'quiet hours (texts go out 8am to 9pm)' };
         return { next: node.next, outcome: r.status === 'skipped' ? 'skipped' : String(r.status).startsWith('failed') ? 'failed' : 'sent', detail: r.reason || '' };
       }
+      case 'ai': {
+        // Let the AI handle it: the assistant writes the first message, then answers whatever comes back.
+        if (!messaging.reachOut) return { next: node.next, outcome: 'skipped', detail: 'the assistant isn’t available' };
+        const r = await messaging.reachOut({ account, contact: person, goal: c.goal, channel: c.channel });
+        return { next: node.next, outcome: r.status === 'sent' ? 'sent' : r.status === 'skipped' ? 'skipped' : 'failed', detail: r.reason || '' };
+      }
       case 'condition': {
         const yes = await evaluate(c.check, c.value, run, person);
         return { next: yes ? node.yes : node.no, outcome: yes ? 'yes' : 'no' };
@@ -506,7 +513,7 @@ function createWorkflows({ getDb, HttpError, id, people, messaging, getAccount }
       for (let k = w.graph.nodes?.[w.graph.root]?.next, guard = 0; k && guard < 8; guard++) {
         const n = w.graph.nodes[k]; if (!n) break;
         const c = n.config || {};
-        preview.push({ type: n.type, text: n.type === 'email' ? c.subject : n.type === 'sms' ? c.body : n.type === 'wait' ? `${c.days || 0} day${c.days === 1 ? '' : 's'}${c.hours ? ` ${c.hours}h` : ''}`
+        preview.push({ type: n.type, text: n.type === 'email' ? c.subject : n.type === 'sms' ? c.body : n.type === 'ai' ? `AI: ${c.goal || 'start the conversation'}` : n.type === 'wait' ? `${c.days || 0} day${c.days === 1 ? '' : 's'}${c.hours ? ` ${c.hours}h` : ''}`
           : n.type === 'condition' ? CONDITIONS[c.check] : n.type === 'tag' ? [c.add && `+${c.add}`, c.remove && `-${c.remove}`].filter(Boolean).join(' ') : n.type === 'notify' ? c.message : n.type === 'subscribe' ? c.product : n.type === 'deal' ? c.title : '' });
         if (n.type === 'condition') break;
         k = n.next;

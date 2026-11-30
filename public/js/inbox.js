@@ -46,7 +46,7 @@ async function viewInbox(contactId) {
       <div class="ib-list-wrap"><div class="card ib-list" role="list">${conversations.map((c) => `
         <a role="listitem" class="ib-conv ${c.id === open ? 'on' : ''} ${c.unread ? 'unread' : ''}" href="#/inbox/${c.id}">
           ${avatarHtml(c, 36)}
-          <span style="min-width:0"><span class="nm">${esc(whoOf(c))}</span><br><span class="pv">${c.direction === 'out' ? 'You: ' : ''}${esc(String(c.body).slice(0, 80))}</span></span>
+          <span style="min-width:0"><span class="nm">${esc(whoOf(c))}</span>${c.ai_paused && c.ai_pause_reason ? ' <span class="pill warn ai-needs">Needs you</span>' : ''}<br><span class="pv">${c.direction === 'out' ? (c.ai ? 'Assistant: ' : 'You: ') : ''}${esc(String(c.body).slice(0, 80))}</span></span>
           <span class="when">${ago(c.created_at)}<span class="ch-ico" title="${CH_WORD[c.channel]}">${icon(CH_ICON[c.channel] || 'chat')}</span></span></a>`).join('')}</div></div>
       <section class="card ib-thread" data-thread>${open ? '<div class="ib-msgs"><div class="skeleton"></div></div>' : '<div class="ib-msgs" style="justify-content:center;align-items:center"><p class="muted">Pick a conversation.</p></div>'}</section>
     </div>` : `<div class="card empty"><div class="big">${icon('chat')}</div><h2>No conversations yet</h2>
@@ -71,12 +71,14 @@ async function renderThread(contactId, texting) {
   const time = (t) => new Date(t).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
   const bubble = (m) => (m.channel === 'call'
     ? `<div class="ib-m event">${icon('phone')} ${esc(m.body)} · ${time(m.created_at)}</div>`
-    : `<div class="ib-m ${m.direction}">${m.subject && m.channel === 'email' ? `<span class="subj">${esc(m.subject)}</span>` : ''}${esc(m.body)}
-        <span class="meta">${CH_WORD[m.channel]} · ${time(m.created_at)}${m.channel === 'sms' ? smsStatus(m.status) : ''}</span></div>`);
+    : `<div class="ib-m ${m.direction}${m.ai ? ' ai' : ''}">${m.subject && m.channel === 'email' ? `<span class="subj">${esc(m.subject)}</span>` : ''}${esc(m.body)}
+        <span class="meta">${m.ai ? `<span class="ai-tag">${icon('sparkle')} AI assistant</span> · ` : ''}${CH_WORD[m.channel]} · ${time(m.created_at)}${m.channel === 'sms' ? smsStatus(m.status) : ''}</span></div>`);
   box.innerHTML = `
     <div class="ib-head"><a class="btn sm ghost" href="#/inbox" aria-label="Back to all conversations">${icon('arrowRight')}</a>${avatarHtml(c, 40)}
       <div class="who"><b>${esc(whoOf(c))}</b><div class="muted small">${[fmtPhone(c.phone), c.email].filter(Boolean).map(esc).join(' · ')}${c.sms_opt_out ? ' · replied STOP to texts' : ''}</div></div>
       <a class="btn sm" href="#/people/${c.id}">Their record</a></div>
+    ${data.assistant?.on ? `<div class="ai-bar ${c.ai_paused ? 'paused' : ''}">${icon('sparkle')} ${c.ai_paused ? `<span><b>AI paused${c.ai_pause_reason ? `: ${esc(c.ai_pause_reason)}` : ''}.</b> You’re answering this one.</span><button type="button" class="btn sm" data-airesume>Let AI reply again</button>`
+      : '<span>The AI assistant is answering this conversation. It steps back for 30 minutes whenever you reply.</span><button type="button" class="btn sm" data-aipause>Pause AI</button>'}</div>` : ''}
     <div class="ib-msgs" data-msgs>${data.messages.map(bubble).join('')}</div>
     <form class="ib-reply" data-reply>
       ${channel ? `<textarea name="body" required placeholder="Write a reply…" aria-label="Reply"></textarea>
@@ -89,6 +91,9 @@ async function renderThread(contactId, texting) {
     </form>`;
   const msgs = $('[data-msgs]');
   msgs.scrollTop = msgs.scrollHeight;
+  const flip = (paused) => async () => { try { await api('PUT', `/api/inbox/${c.id}/assistant`, { paused }); toast(paused ? 'AI paused for this person' : 'The AI will answer their next message'); renderThread(contactId, texting); } catch (e) { toast(e.message, true); } };
+  const ap = $('[data-aipause]'); if (ap) ap.onclick = flip(true);
+  const ar = $('[data-airesume]'); if (ar) ar.onclick = flip(false);
   $('.ib-head [href="#/inbox"] svg')?.style.setProperty('transform', 'scaleX(-1)');
   const form = $('[data-reply]');
   const ta = $('textarea', form);

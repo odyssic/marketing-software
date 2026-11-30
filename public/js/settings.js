@@ -64,6 +64,7 @@ function viewSettings() {
       <p class="muted small">Design a signature once and it goes on your emails: newsletters, follow-ups and Inbox replies.</p>
       <div data-sigsummary class="muted small">Loading…</div>
       <button type="button" class="btn" data-sigmanage style="margin-top:8px">${icon('pencil')} Make or edit signatures</button></div>
+    <div class="card" style="max-width:560px;margin-top:16px" data-assistant><h2>AI assistant</h2><p class="muted small">Loading…</p></div>
     <form class="card" style="max-width:560px;margin-top:16px" data-texting><h2>Texting and calls</h2><p class="muted small">Loading…</p></form>
     <form class="card" style="max-width:560px;margin-top:16px" data-chat><h2>Website chat</h2><p class="muted small">Loading…</p></form>
     <form class="card" style="max-width:560px;margin-top:16px" data-handle><h2>Customer login address</h2>
@@ -249,6 +250,7 @@ function viewSettings() {
   if (/[?&]plan=1/.test(location.hash)) setTimeout(() => $('#set-plan')?.scrollIntoView({ block: 'start' }));
   { const m = location.hash.match(/[?&]s=([a-z]+)/); if (m) setTimeout(() => $(`#set-${m[1]}`)?.scrollIntoView({ block: 'start' }), 50); }
   loadTextingSettings();
+  loadAssistant();
   loadWatchdog();
   loadChatSettings();
 }
@@ -348,6 +350,7 @@ const SETTINGS_SECTIONS = [
   ['plan', 'Your plan', ['[data-plan]']],
   ['business', 'Business', ['[data-form]', '[data-logocard]', '[data-business]', '[data-salesstyle]', '[data-voice]']],
   ['email', 'Email', ['[data-senddomain]', '[data-sigcard]', '[data-digestcard]', '[data-reviews]']],
+  ['assistant', 'AI assistant', ['[data-assistant]']],
   ['texting', 'Texting, calls and chat', ['[data-texting]', '[data-chat]']],
   ['payments', 'Payments', ['[data-stripe]']],
   ['address', 'Website', ['[data-domain]', '[data-handle]', '[data-pagecode]']],
@@ -503,4 +506,66 @@ async function loadWatchdog(r) {
       : `<div class="ck ok">${icon('check')}<span>${r.checked_at ? `All ${r.pages} page${r.pages === 1 ? '' : 's'} working · checked ${esc(when)}` : 'First check runs today'}</span></div>`}
     <div class="row" style="margin-top:10px"><button type="button" class="btn sm" data-watchrun>Check now</button><a class="btn sm ghost" href="/status" target="_blank" rel="noopener">Rilly status</a></div>`;
   $('[data-watchrun]', card).onclick = async (e) => { e.target.disabled = true; e.target.textContent = 'Checking…'; try { loadWatchdog(await api('POST', '/api/account/watchdog/run')); } catch (err) { toast(err.message, true); } };
+}
+
+// The AI assistant: answers new leads by text, email and form within seconds, from what the business
+// has told it and everything already in Rilly; offers real times and books them; hands over to a person.
+async function loadAssistant() {
+  const card = $('[data-assistant]'); if (!card) return;
+  let a;
+  try { a = await api('GET', '/api/assistant'); } catch { card.hidden = true; return; }
+  const s = a.settings, money = (c) => `$${(c / 100).toFixed(2)}`;
+  const tierPick = `<div class="ai-tier"><span class="small">Plan for this business: <b>${esc(a.tier.label)}</b></span>
+    <select data-aitier aria-label="Plan">${[['starter', 'Starter · no AI'], ['with', 'Done with you · AI up to $20/mo'], ['for', 'Done for you · AI up to $60/mo']].map(([k, l]) => `<option value="${k}" ${a.tier.key === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>`;
+  if (!a.tier.ai) {
+    card.innerHTML = `<h2>AI assistant</h2><p class="small">Answers new leads by text, email and form within seconds, books them into your calendar, and hands them to you when they’re ready to buy or need a person.</p>
+      <p class="muted small">It’s part of the Done with you and Done for you plans.</p>${tierPick}`;
+    bindTier(); return;
+  }
+  const pct = a.cap_cents ? Math.min(100, Math.round((a.spent_cents * 100) / a.cap_cents)) : 0;
+  card.innerHTML = `<h2>AI assistant</h2>
+    <label class="switch-row"><input type="checkbox" data-aion ${s.on ? 'checked' : ''}><span><b>${s.on ? 'On: answering new leads' : 'Off'}</b><br><span class="muted small">Replies within seconds, offers real times from your calendar and books them. Every message it sends is marked in the Inbox.</span></span></label>
+    ${a.live ? '' : '<p class="warn-text small">AI isn’t connected on this server yet (it needs an Anthropic API key), so it can’t answer.</p>'}
+    ${a.week ? `<p class="ai-week">${icon('sparkle')} ${esc(a.week)}</p>` : ''}
+    ${a.waiting.length ? `<div class="ai-waiting"><b>Waiting for you (${a.waiting.length})</b>${a.waiting.map((c) => `<a href="#/inbox/${c.id}">${esc([c.first_name, c.last_name].filter(Boolean).join(' ') || c.phone || c.email)}<span class="muted small"> · ${esc(c.ai_pause_reason)}</span></a>`).join('')}</div>` : ''}
+    <div class="f"><span>Answers</span><div class="row" style="gap:14px;flex-wrap:wrap">${[['sms', 'Texts'], ['email', 'Email replies'], ['form', 'Form inquiries']].map(([k, l]) => `<label class="check"><input type="checkbox" data-aich="${k}" ${s.channels.includes(k) ? 'checked' : ''}> ${l}</label>`).join('')}</div></div>
+    <label class="f">Its goal<select data-aigoal>${[['book', 'Book them into a call or appointment'], ['buy', 'Help them choose and buy'], ['answer', 'Answer questions and take their details']].map(([k, l]) => `<option value="${k}" ${s.goal === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+    <label class="f">What it should know <span class="hint">prices, FAQs, policies, what you don’t do. Your live pages, products and booking hours are included automatically</span>
+      <textarea data-ainotes rows="6" placeholder="e.g. Lessons are $45, or 4 for $160. Free parking out front. We don’t do repairs on electric typewriters. Refunds within 30 days.">${esc(s.notes)}</textarea></label>
+    <label class="f">When to hand over to you <span class="hint">it always does for refunds, complaints, custom quotes and anyone asking for a person</span>
+      <input data-aihand value="${esc(s.handoff)}" placeholder="e.g. Anyone asking about orders over $500, or wholesale"></label>
+    <label class="check"><input type="checkbox" data-aisign ${s.sign ? 'checked' : ''}> Sign its first message as “${esc(state.me.account.name)}’s assistant”</label>
+    <details class="ai-knows"><summary>Everything it knows right now</summary><pre>${esc(a.knowledge)}</pre></details>
+    <div class="ai-try"><b>Try it</b> <span class="muted small">nothing is sent</span>
+      <div class="row" style="gap:8px;margin-top:6px"><input data-aitry placeholder="e.g. Hi, how much are lessons and when can I start?" style="flex:1"><select data-aitrych aria-label="As a"><option value="sms">Text</option><option value="email">Email</option></select><button type="button" class="btn sm" data-aitrygo>Ask</button></div>
+      <div data-aitryout></div></div>
+    <div class="sms-spend"><div class="row" style="justify-content:space-between;align-items:baseline"><b>AI this month</b><span class="small">${money(a.spent_cents)}${a.cap_cents ? ` of ${money(a.cap_cents)} limit` : ' · no limit'}</span></div>
+      ${a.cap_cents ? `<div class="ob-track"><i style="width:${pct}%;background:${pct >= 80 ? '#d97706' : 'var(--brand)'}"></i></div>` : ''}
+      <label class="f" style="margin-top:8px">Monthly limit <span class="hint">it stops answering at the limit and new leads come to you as before; we email you at 80%</span>
+        <span class="row" style="gap:6px;flex-wrap:nowrap"><span>$</span><input type="number" min="0" step="1" data-aicap value="${(a.cap_cents / 100).toFixed(0)}" style="max-width:120px"></span></label>
+      <p class="hint">A typical reply costs about 1 to 3 cents.</p></div>
+    ${tierPick}
+    <div class="err"></div><button type="button" class="btn primary" data-aisave>Save assistant</button>`;
+  bindTier();
+  $('[data-aisave]', card).onclick = async () => {
+    try {
+      await api('PUT', '/api/assistant', { on: $('[data-aion]', card).checked, channels: $$('[data-aich]', card).filter((x) => x.checked).map((x) => x.dataset.aich), goal: $('[data-aigoal]', card).value,
+        notes: $('[data-ainotes]', card).value, handoff: $('[data-aihand]', card).value, sign: $('[data-aisign]', card).checked, cap: $('[data-aicap]', card).value });
+      toast('Assistant saved'); loadAssistant();
+    } catch (e) { $('.err', card).textContent = e.message; }
+  };
+  $('[data-aitrygo]', card).onclick = async (e) => {
+    const out = $('[data-aitryout]', card), msg = $('[data-aitry]', card).value.trim();
+    if (!msg) return;
+    e.target.disabled = true; out.innerHTML = '<p class="muted small">Thinking…</p>';
+    try {
+      const r = await api('POST', '/api/assistant/try', { message: msg, channel: $('[data-aitrych]', card).value });
+      out.innerHTML = `<div class="ai-bubble">${esc(r.reply || '(no reply needed)')}</div><p class="muted small">${r.action === 'handoff' ? `Would hand over to you: ${esc(r.handoff_reason)}` : r.action === 'book' ? `Would book ${esc(r.slot)}` : 'Would reply'} · ${r.seconds}s · ${(r.cost_cents).toFixed(1)}¢</p>`;
+    } catch (err) { out.innerHTML = `<p class="warn-text small">${esc(err.message)}</p>`; }
+    e.target.disabled = false;
+  };
+  function bindTier() {
+    const t = $('[data-aitier]', card); if (!t) return;
+    t.onchange = async () => { try { await api('PUT', '/api/account/plan-tier', { tier: t.value }); toast('Plan updated'); loadAssistant(); } catch (e) { toast(e.message, true); loadAssistant(); } };
+  }
 }

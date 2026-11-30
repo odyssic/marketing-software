@@ -125,8 +125,8 @@ function registerTexting(app, api, { getDb, HttpError, id, upsertContact, logEve
         status = 'sent';
       } catch (e) { status = e.code ? `failed:${e.code}` : 'failed'; reason = e.message; }
     }
-    await record({ account_id: account.id, contact_id: contact.id, channel: 'sms', direction: 'out', from: account.sms_number, to, body, status, external_id: external });
-    return { status, reason };
+    const rec = await record({ account_id: account.id, contact_id: contact.id, channel: 'sms', direction: 'out', from: account.sms_number, to, body, status, external_id: external });
+    return { status, reason, id: rec?.id };
   }
   messaging.sendText = sendText;
   messaging.quietUntil = quietUntil;
@@ -182,7 +182,8 @@ function registerTexting(app, api, { getDb, HttpError, id, upsertContact, logEve
       return xml(res);
     }
     await logEvent(db(), account.id, { person_id: contact.id, type: 'inquiry', source: 'other', meta: { note: body.slice(0, 500), via: 'text' } });
-    await tellOwner(account, contact, `“${body.slice(0, 300)}”`, 'sms');
+    const handled = messaging.onLead ? await messaging.onLead({ account, contact, channel: 'sms' }).catch((e) => { console.error('assistant:', e.message); return false; }) : false;
+    if (!handled) await tellOwner(account, contact, `“${body.slice(0, 300)}”`, 'sms');
     xml(res);
   });
 
@@ -231,7 +232,7 @@ function registerTexting(app, api, { getDb, HttpError, id, upsertContact, logEve
 
   // ---------- Inbox API ----------
   api.get('/inbox', async (req, res) => {
-    const rows = await db().all(`SELECT c.id, c.first_name, c.last_name, c.email, c.phone, m.channel, m.direction, m.body, m.created_at,
+    const rows = await db().all(`SELECT c.id, c.first_name, c.last_name, c.email, c.phone, c.ai_paused, c.ai_pause_reason, m.channel, m.direction, m.body, m.created_at, m.ai,
         (SELECT COUNT(*)::int FROM messages u WHERE u.contact_id = c.id AND u.direction = 'in' AND u.read_at IS NULL) AS unread
       FROM contacts c JOIN LATERAL (SELECT * FROM messages x WHERE x.contact_id = c.id ORDER BY x.id DESC LIMIT 1) m ON true
       WHERE c.account_id = ? ORDER BY m.id DESC LIMIT 200`, req.accountId);
@@ -243,9 +244,11 @@ function registerTexting(app, api, { getDb, HttpError, id, upsertContact, logEve
   api.get('/inbox/:contactId', async (req, res) => {
     const c = await db().get('SELECT id, first_name, last_name, email, phone, sms_opt_out, sms_consent_at, unsubscribed FROM contacts WHERE id = ? AND account_id = ?', id(req.params.contactId), req.accountId);
     if (!c) throw new HttpError(404, 'Not found');
-    const msgs = await db().all('SELECT id, channel, direction, subject, body, status, created_at FROM messages WHERE contact_id = ? ORDER BY id DESC LIMIT 200', c.id);
+    const msgs = await db().all('SELECT id, channel, direction, subject, body, status, created_at, ai FROM messages WHERE contact_id = ? ORDER BY id DESC LIMIT 200', c.id);
     await db().run("UPDATE messages SET read_at = now() WHERE contact_id = ? AND direction = 'in' AND read_at IS NULL", c.id);
-    res.json({ contact: c, messages: msgs.reverse() });
+    const acct = await db().get('SELECT ai_settings, plan_tier FROM accounts WHERE id = ?', req.accountId);
+    const { settingsOf: aiSettings, tierOf } = require('./assistant');
+    res.json({ contact: c, messages: msgs.reverse(), assistant: { on: Boolean(tierOf(acct).ai && aiSettings(acct).on) } });
   });
   api.post('/inbox/:contactId/reply', async (req, res) => {
     const contact = await db().get('SELECT * FROM contacts WHERE id = ? AND account_id = ?', id(req.params.contactId), req.accountId);
@@ -425,7 +428,8 @@ ${b.address ? `<p style="color:#666;font-size:14px;margin-top:32px">${who} · ${
     const text = stripQuoted(full?.text || htmlToText(full?.html || '') || data.text || '');
     const account = await db().get('SELECT * FROM accounts WHERE id = ?', contact.account_id);
     await record({ account_id: account.id, contact_id: contact.id, channel: 'email', direction: 'in', from: String(data.from || ''), to: to[0], subject: String(data.subject || ''), body: text || '(no text)', status: 'received', external_id: data.email_id ? `email:${data.email_id}` : null });
-    await tellOwner(account, contact, `“${text.slice(0, 300)}”`, 'email');
+    const handled = messaging.onLead ? await messaging.onLead({ account, contact, channel: 'email' }).catch((e) => { console.error('assistant:', e.message); return false; }) : false;
+    if (!handled) await tellOwner(account, contact, `“${text.slice(0, 300)}”`, 'email');
     return { ok: true, contact_id: contact.id };
   }
 
@@ -433,6 +437,10 @@ ${b.address ? `<p style="color:#666;font-size:14px;margin-top:32px">${who} · ${
   async function noteInquiry(accountId, contactId, text) {
     if (!String(text || '').trim()) return;
     await record({ account_id: accountId, contact_id: contactId, channel: 'form', direction: 'in', body: String(text).trim(), status: 'received' });
+    if (messaging.onLead) {
+      const account = await db().get('SELECT * FROM accounts WHERE id = ?', accountId), contact = await db().get('SELECT * FROM contacts WHERE id = ?', contactId);
+      await messaging.onLead({ account, contact, channel: 'form' }).catch((e) => console.error('assistant:', e.message));
+    }
   }
 
   return { sendText, receiveEmail, noteInquiry, inboxAddress };
